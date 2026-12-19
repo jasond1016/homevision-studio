@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import {
-  deleteImageFile,
+  deleteImageFileIfUnreferenced,
   getProject,
   saveImageBuffer,
   updateProject,
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
           uploadedAt: new Date().toISOString(),
         };
       });
-      await deleteImageFile(oldPath);
+      await deleteImageFileIfUnreferenced(oldPath);
       return NextResponse.json(updated);
     }
 
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
         uploadedAt: new Date().toISOString(),
       };
     });
-    await deleteImageFile(oldPath);
+    await deleteImageFileIfUnreferenced(oldPath);
     return NextResponse.json(updated);
   } catch (err) {
     console.error("POST /api/floorplan error:", err);
@@ -103,7 +103,7 @@ export async function DELETE() {
     const updated = await updateProject((draft) => {
       draft.floorPlan = null;
     });
-    await deleteImageFile(oldPath);
+    await deleteImageFileIfUnreferenced(oldPath);
     return NextResponse.json(updated);
   } catch (err) {
     console.error("DELETE /api/floorplan error:", err);

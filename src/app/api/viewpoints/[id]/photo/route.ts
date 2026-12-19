@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  deleteImageFile,
+  deleteImageFileIfUnreferenced,
   saveImageBuffer,
   updateProject,
 } from "@/lib/storage";
@@ -54,10 +54,10 @@ export async function POST(
     });
 
     if (!found) {
-      await deleteImageFile(savedPath);
+      await deleteImageFileIfUnreferenced(savedPath);
       return NextResponse.json({ error: "未找到对应机位" }, { status: 404 });
     }
-    await deleteImageFile(oldPath);
+    await deleteImageFileIfUnreferenced(oldPath);
     return NextResponse.json(project);
   } catch (err) {
     console.error("POST /api/viewpoints/[id]/photo error:", err);
@@ -78,7 +78,7 @@ export async function DELETE(
       oldPath = vp.sitePhotoPath;
       vp.sitePhotoPath = undefined;
     });
-    await deleteImageFile(oldPath);
+    await deleteImageFileIfUnreferenced(oldPath);
     return NextResponse.json(project);
   } catch (err) {
     console.error("DELETE /api/viewpoints/[id]/photo error:", err);

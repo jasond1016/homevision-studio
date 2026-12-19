@@ -15,6 +15,16 @@ const modelPatchSchema = z.object({
   clearApiKeyOverride: z.boolean().optional(),
 });
 
+const analysisProtocolEnum = z.enum(["openai-chat", "gemini-native"]);
+
+const analysisPatchSchema = z.object({
+  modelId: z.string().min(1).max(160).optional(),
+  protocol: analysisProtocolEnum.optional(),
+  baseUrlOverride: z.string().max(400).optional(),
+  apiKeyOverride: z.string().max(400).optional(),
+  clearApiKeyOverride: z.boolean().optional(),
+});
+
 const settingsPatchSchema = z.object({
   baseUrl: z.string().max(400).optional(),
   apiKey: z.string().max(400).optional(),
@@ -26,6 +36,7 @@ const settingsPatchSchema = z.object({
       gpt: modelPatchSchema.optional(),
     })
     .optional(),
+  analysisModel: analysisPatchSchema.optional(),
 });
 
 export async function GET() {

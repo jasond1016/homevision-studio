@@ -1,5 +1,7 @@
 export type ApiProtocol = "gemini-native" | "openai-images" | "openai-chat";
 
+export type AnalysisProtocol = "openai-chat" | "gemini-native";
+
 export type ModelKey = "gemini" | "gpt";
 
 export type AspectRatio = "16:9" | "4:3" | "3:4" | "1:1";
@@ -14,11 +16,19 @@ export interface ModelConfig {
   apiKeyOverride?: string;
 }
 
+export interface AnalysisModelConfig {
+  modelId: string;
+  protocol: AnalysisProtocol;
+  baseUrlOverride?: string;
+  apiKeyOverride?: string;
+}
+
 export interface ApiSettings {
   baseUrl: string;
   apiKey: string;
   defaultModel: ModelKey;
   models: Record<ModelKey, ModelConfig>;
+  analysisModel: AnalysisModelConfig;
 }
 
 export interface PublicModelConfig {
@@ -30,12 +40,21 @@ export interface PublicModelConfig {
   apiKeyOverrideMasked: string;
 }
 
+export interface PublicAnalysisModelConfig {
+  modelId: string;
+  protocol: AnalysisProtocol;
+  baseUrlOverride: string;
+  hasApiKeyOverride: boolean;
+  apiKeyOverrideMasked: string;
+}
+
 export interface PublicApiSettings {
   baseUrl: string;
   hasApiKey: boolean;
   apiKeyMasked: string;
   defaultModel: ModelKey;
   models: Record<ModelKey, PublicModelConfig>;
+  analysisModel: PublicAnalysisModelConfig;
   sources: {
     baseUrlFromEnv: boolean;
     apiKeyFromEnv: boolean;
@@ -88,8 +107,24 @@ export interface RenderItem {
   sitePhotoPath?: string;
   referenceIds?: string[];
   extraRefPaths?: string[];
+  markupImagePath?: string;
+  sourceViewpointRenderIds?: string[];
   rerunFromId?: string;
   createdAt: string;
+}
+
+export interface DesignBrief {
+  content: string;
+  modelId: string;
+  generatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  viewpointCount: number;
+  finalizedCount: number;
 }
 
 export interface Viewpoint {
@@ -119,4 +154,5 @@ export interface ProjectState {
   overviewRenders: RenderItem[];
   viewpoints: Viewpoint[];
   viewpointRenders: RenderItem[];
+  designBrief?: DesignBrief | null;
 }

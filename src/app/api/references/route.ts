@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
-  deleteImageFile,
+  deleteImageFileIfUnreferenced,
   saveImageBuffer,
   updateProject,
 } from "@/lib/storage";
@@ -73,7 +73,7 @@ export async function DELETE(request: Request) {
       removedPath = target?.path;
       draft.references = draft.references.filter((r) => r.id !== id);
     });
-    await deleteImageFile(removedPath);
+    await deleteImageFileIfUnreferenced(removedPath);
     return NextResponse.json(updated);
   } catch (err) {
     console.error("DELETE /api/references error:", err);

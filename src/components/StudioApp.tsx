@@ -5,16 +5,26 @@ import {
   Box,
   CheckCircle2,
   Compass,
+  CopyPlus,
   LayoutGrid,
   Loader2,
   Palette,
+  Plus,
   Settings,
+  Trash2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { ProjectState, PublicApiSettings } from "@/lib/types";
+import type {
+  ProjectState,
+  ProjectSummary,
+  PublicApiSettings,
+  RenderItem,
+} from "@/lib/types";
+import { AnnotateEditDialog } from "./AnnotateEditDialog";
 import { CompareDialog, type CompareOption } from "./CompareDialog";
 import { FloorPlanCanvas } from "./FloorPlanCanvas";
+import { ImageLightbox, type LightboxItem } from "./ImageLightbox";
 import { OverviewStudio } from "./OverviewStudio";
 import { SettingsDialog } from "./SettingsDialog";
 import { StyleDnaDrawer } from "./StyleDnaDrawer";
@@ -30,6 +40,8 @@ interface ToastState {
 
 export function StudioApp() {
   const [project, setProject] = useState<ProjectState | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>("default");
   const [settings, setSettings] = useState<PublicApiSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>("plan");
@@ -39,6 +51,12 @@ export function StudioApp() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [styleDnaOpen, setStyleDnaOpen] = useState(false);
+  const [annotateRender, setAnnotateRender] = useState<RenderItem | null>(null);
+  const [lightboxState, setLightboxState] = useState<{
+    open: boolean;
+    items: LightboxItem[];
+    index: number;
+  }>({ open: false, items: [], index: 0 });
   const [compareState, setCompareState] = useState<{
     open: boolean;
     title: string;
@@ -63,11 +81,14 @@ export function StudioApp() {
     Promise.all([
       fetch("/api/project").then((r) => r.json()),
       fetch("/api/settings").then((r) => r.json()),
+      fetch("/api/projects").then((r) => r.json()),
     ])
-      .then(([proj, cfg]) => {
+      .then(([proj, cfg, list]) => {
         if (!active) return;
         setProject(proj);
         setSettings(cfg);
+        if (list?.activeId) setActiveProjectId(list.activeId);
+        if (Array.isArray(list?.projects)) setProjects(list.projects);
         if (proj?.viewpoints?.length > 0) {
           setSelectedViewpointId(proj.viewpoints[0].id);
         }
@@ -85,10 +106,99 @@ export function StudioApp() {
 
   const handleProjectChange = useCallback((next: ProjectState) => {
     setProject(next);
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProjectId
+          ? {
+              ...p,
+              name: next.name,
+              updatedAt: next.updatedAt,
+              viewpointCount: next.viewpoints.length,
+              finalizedCount: next.viewpoints.filter((v) => Boolean(v.finalRenderId)).length,
+            }
+          : p,
+      ),
+    );
     setSelectedViewpointId((prev) => {
       if (prev && next.viewpoints.some((v) => v.id === prev)) return prev;
       return next.viewpoints[0]?.id ?? null;
     });
+  }, [activeProjectId]);
+
+  async function handleSwitchScheme(nextId: string) {
+    if (nextId === activeProjectId) return;
+    const res = await fetch("/api/projects/switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: nextId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "切换方案失败", "err");
+      return;
+    }
+    setActiveProjectId(data.activeId);
+    setProjects(data.projects);
+    setProject(data.project);
+    setSelectedViewpointId(data.project.viewpoints[0]?.id ?? null);
+    showToast(`已切换到方案「${data.project.name}」`, "ok");
+  }
+
+  async function handleCreateScheme(cloneFromActive: boolean) {
+    const defaultName = cloneFromActive
+      ? `${project?.name || "方案"}（副本）`
+      : "新装修方案";
+    const name = window.prompt(
+      cloneFromActive
+        ? "输入克隆后的新方案名称（例如：暖木原木对比版）："
+        : "输入新方案名称：",
+      defaultName,
+    );
+    if (!name || !name.trim()) return;
+    const res = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim(), cloneFromActive }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "创建方案失败", "err");
+      return;
+    }
+    setActiveProjectId(data.activeId);
+    setProjects(data.projects);
+    setProject(data.project);
+    setSelectedViewpointId(data.project.viewpoints[0]?.id ?? null);
+    showToast(
+      cloneFromActive
+        ? `已克隆为新方案「${data.project.name}」，可去「风格基因」改主调对比`
+        : `已新建空白方案「${data.project.name}」`,
+      "ok",
+    );
+  }
+
+  async function handleDeleteCurrentScheme() {
+    if (projects.length <= 1 || !project) return;
+    if (!window.confirm(`确定删除当前方案「${project.name}」吗？共用图片不会被误删。`)) {
+      return;
+    }
+    const res = await fetch(`/api/projects/${encodeURIComponent(activeProjectId)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "删除方案失败", "err");
+      return;
+    }
+    setActiveProjectId(data.activeId);
+    setProjects(data.projects);
+    setProject(data.project);
+    setSelectedViewpointId(data.project.viewpoints[0]?.id ?? null);
+    showToast(`已删除方案，当前切换为「${data.project.name}」`, "ok");
+  }
+
+  const openLightbox = useCallback((items: LightboxItem[], index: number) => {
+    setLightboxState({ open: true, items, index });
   }, []);
 
   const selectedViewpoint =
@@ -126,9 +236,53 @@ export function StudioApp() {
                   本地自用版
                 </span>
               </div>
-              <p className="truncate max-w-[180px] text-[11px] text-[var(--ink-muted)] sm:max-w-[260px]">
-                {project.name}
-              </p>
+              <div className="mt-0.5 flex items-center gap-1">
+                <select
+                  aria-label="切换装修方案"
+                  value={activeProjectId}
+                  onChange={(e) => handleSwitchScheme(e.target.value)}
+                  className="max-w-[160px] truncate rounded-md border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink)] outline-none focus:border-[var(--accent)] sm:max-w-[210px]"
+                >
+                  {projects.length > 0 ? (
+                    projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="default">{project.name}</option>
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleCreateScheme(true)}
+                  title="克隆当前方案（对比不同风格）"
+                  aria-label="克隆当前方案"
+                  className="inline-flex size-5 items-center justify-center rounded border border-[var(--border)] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <CopyPlus className="size-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCreateScheme(false)}
+                  title="新建空白方案"
+                  aria-label="新建空白方案"
+                  className="inline-flex size-5 items-center justify-center rounded border border-[var(--border)] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                >
+                  <Plus className="size-3" />
+                </button>
+                {projects.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={handleDeleteCurrentScheme}
+                    title="删除当前方案"
+                    aria-label="删除当前方案"
+                    className="inline-flex size-5 items-center justify-center rounded border border-[var(--border)] text-[var(--ink-muted)] hover:border-red-300 hover:text-red-600"
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -245,6 +399,8 @@ export function StudioApp() {
               onOpenCompare={(title, options, leftId, rightId) =>
                 setCompareState({ open: true, title, options, leftId, rightId })
               }
+              onOpenAnnotate={(r) => setAnnotateRender(r)}
+              onOpenLightbox={openLightbox}
               onToast={showToast}
             />
           </div>
@@ -259,15 +415,21 @@ export function StudioApp() {
             onOpenCompare={(title, options, leftId, rightId) =>
               setCompareState({ open: true, title, options, leftId, rightId })
             }
+            onOpenAnnotate={(r) => setAnnotateRender(r)}
+            onOpenLightbox={openLightbox}
             onToast={showToast}
           />
         ) : (
           <SummaryBoard
             project={project}
+            settings={settings}
+            onProjectChange={handleProjectChange}
             onSelectViewpointAndJump={(vpId) => {
               setSelectedViewpointId(vpId);
               setActiveTab("plan");
             }}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenLightbox={openLightbox}
             onToast={showToast}
           />
         )}
@@ -299,6 +461,26 @@ export function StudioApp() {
         options={compareState.options}
         initialLeftId={compareState.leftId}
         initialRightId={compareState.rightId}
+      />
+
+      <AnnotateEditDialog
+        open={Boolean(annotateRender)}
+        onClose={() => setAnnotateRender(null)}
+        render={annotateRender}
+        settings={settings}
+        onGenerated={handleProjectChange}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onToast={showToast}
+      />
+
+      <ImageLightbox
+        open={lightboxState.open}
+        items={lightboxState.items}
+        index={lightboxState.index}
+        onIndexChange={(next) =>
+          setLightboxState((prev) => ({ ...prev, index: next }))
+        }
+        onClose={() => setLightboxState((prev) => ({ ...prev, open: false }))}
       />
 
       {/* Toast Notification */}

@@ -1,4 +1,4 @@
-import type { LightingMood, StyleDNA, Viewpoint } from "./types";
+import type { LightingMood, ProjectState, StyleDNA, Viewpoint } from "./types";
 
 function formatLightingMood(mood: LightingMood): string {
   switch (mood) {
@@ -39,16 +39,33 @@ export function buildOverviewPrompt(options: {
   styleDna: StyleDNA;
   layoutNotes?: string;
   styleRefCount: number;
+  viewpointRefLabels?: string[];
   lighting: LightingMood;
 }): string {
-  const { styleDna, layoutNotes, styleRefCount, lighting } = options;
+  const {
+    styleDna,
+    layoutNotes,
+    styleRefCount,
+    viewpointRefLabels = [],
+    lighting,
+  } = options;
 
+  let idx = 1;
   const imageMapLines = [
-    "- Image 1: The raw 2D structural floor plan (walls, load-bearing columns, doors, windows, and room proportions — no furniture yet).",
+    `- Image ${idx++}: The raw 2D structural floor plan (walls, load-bearing columns, doors, windows, and room proportions — no furniture yet).`,
   ];
+  if (viewpointRefLabels.length > 0) {
+    viewpointRefLabels.forEach((label) => {
+      imageMapLines.push(
+        `- Image ${idx++}: Approved first-person interior render of "${label}". Reflect its furniture arrangement, built-in cabinetry, finishes, and color harmony accurately inside the matching room of the 3D isometric floor plan.`,
+      );
+    });
+  }
   if (styleRefCount > 0) {
+    const start = idx;
+    const end = idx + styleRefCount - 1;
     imageMapLines.push(
-      `- Image${styleRefCount > 1 ? `s 2–${styleRefCount + 1}` : " 2"}: Aesthetic style reference image${styleRefCount > 1 ? "s" : ""}. Refer only to the color palette, textures, wood tone, and material mood while keeping the layout based on Image 1.`,
+      `- Image${styleRefCount > 1 ? `s ${start}–${end}` : ` ${start}`}: Aesthetic style reference image${styleRefCount > 1 ? "s" : ""}. Refer only to the color palette, textures, wood tone, and material mood while keeping the layout based on Image 1.`,
     );
   }
 
@@ -159,22 +176,43 @@ export function buildIteratePrompt(options: {
   styleDna: StyleDNA;
   editInstruction: string;
   hasExtraRef: boolean;
+  hasMarkupGuide?: boolean;
   lighting?: LightingMood;
 }): string {
-  const { styleDna, editInstruction, hasExtraRef, lighting } = options;
+  const {
+    styleDna,
+    editInstruction,
+    hasExtraRef,
+    hasMarkupGuide = false,
+    lighting,
+  } = options;
+
+  let nextIdx = 2;
+  const roleLines = [
+    "- Image 1: The clean original interior render to refine. Treat this image as the base composition and preserve clean pixels everywhere outside the requested change.",
+  ];
+  if (hasMarkupGuide) {
+    roleLines.push(
+      `- Image ${nextIdx++}: Spatial markup guide — identical to Image 1 except bright ORANGE rectangles or brush strokes highlight the exact region(s) to modify. Apply the requested revision ONLY inside the orange-marked area(s) and ensure zero orange markings remain in the final output.`,
+    );
+  }
+  if (hasExtraRef) {
+    roleLines.push(
+      `- Image ${nextIdx}+: Reference image(s) showing the desired replacement material, finish, or furniture style. Apply only the specific requested adjustment.`,
+    );
+  }
 
   return [
     "You are performing a precise, structure-preserving interior design revision on Image 1.",
     "",
     "### Reference Image Roles",
-    "- Image 1: The current interior render to refine. Treat this image as the base composition.",
-    hasExtraRef
-      ? "- Image 2+: Reference image(s) showing the desired replacement material, color, or furniture style. Apply only the specific requested adjustment."
-      : "",
+    ...roleLines,
     "",
     "### Preserve Unchanged",
     "- Preserve the viewpoint position, lens perspective, room dimensions, ceiling height, walls, windows, doors, beams, and overall structural geometry identical to Image 1.",
-    "- Preserve every unmodified furniture piece, decor item, shadow direction, and neighboring room view faithfully.",
+    lighting
+      ? "- Preserve every furniture piece, decor item, cabinetry silhouette, and neighboring room view faithfully while allowing shadows, illumination, and reflections to adapt naturally to the requested lighting mood."
+      : "- Preserve every unmodified furniture piece, decor item, shadow direction, and neighboring room view faithfully.",
     "",
     "### Requested Adjustment",
     `- ${editInstruction.trim()}`,
@@ -183,11 +221,73 @@ export function buildIteratePrompt(options: {
     "### Whole-Home Consistency Guardrails",
     formatStyleDnaBlock(styleDna),
     "",
-    "Output a clean photorealistic photograph with seamless lighting integration, zero artifacts, no text, and no watermarks.",
+    "Output a clean photorealistic photograph with seamless lighting integration, zero artifacts, no text, no orange markup lines, and no watermarks.",
   ]
     .filter(Boolean)
     .join("\n")
     .trim();
+}
+
+export function buildAnalysisBriefPrompt(project: ProjectState): string {
+  const lines: string[] = [
+    "你是一位拥有 15 年住宅落地经验的资深室内建筑师与施工监理。",
+    "请结合附带的图片（第 1 张为原始户型结构图，后续为各空间已定稿效果图）以及下面的业主需求清单，输出一份**可直接发给设计师和施工方交底的中文 Markdown 落地深化与尺寸避坑报告**。",
+    "",
+    "### 项目概况",
+    `- 方案名称：${project.name}`,
+    `- 主风格：${project.styleDna.styles.join(" + ") || "待定"}`,
+    `- 地面通铺：${project.styleDna.flooring || "待定"}`,
+    `- 墙面与柜体：${project.styleDna.wallsAndCabinets || "待定"}`,
+    `- 灯光与吊顶：${project.styleDna.lightingPreference || "待定"}`,
+    `- 明确避坑项：${project.styleDna.exclusions.join("；") || "无"}`,
+    `- 业主补充备注：${project.styleDna.notes || "无"}`,
+    "",
+    "### 各空间机位与业主具体要求",
+  ];
+
+  if (project.viewpoints.length === 0) {
+    lines.push("- 暂无已建立的机位，请仅基于户型图与风格基因提供全屋规划建议。");
+  } else {
+    project.viewpoints.forEach((vp, idx) => {
+      const targetRender =
+        (vp.finalRenderId
+          ? project.viewpointRenders.find((r) => r.id === vp.finalRenderId)
+          : undefined) ??
+        [...project.viewpointRenders]
+          .filter((r) => r.viewpointId === vp.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+
+      lines.push(
+        `${idx + 1}. **${vp.label}（${vp.roomType}）**${vp.dimensions ? ` · 尺寸：${vp.dimensions}` : ""}${vp.finalRenderId ? " [已定稿]" : " [未定稿]"}`,
+      );
+      if (vp.notes.trim()) {
+        lines.push(`   - 视角说明：${vp.notes.trim()}`);
+      }
+      if (targetRender?.userInstruction.trim()) {
+        lines.push(`   - 业主具体要求：${targetRender.userInstruction.trim()}`);
+      }
+    });
+  }
+
+  lines.push(
+    "",
+    "### 输出要求（严格使用以下 4 个 Markdown 二级标题，语言务实具体、直奔施工重点）",
+    "## 一、空间尺寸与动线避坑核查",
+    "重点结合户型图上的真实毫米尺寸（如开间、通道、柱体、窗位）与业主提出的家具/设备清单（如衣帽间钢架、乐器、岛台餐桌、升降桌、洗烘、儿童房结构、三分离卫浴等），给出具体的净距数值校验、高风险翻车点及替代优化建议。",
+    "",
+    "## 二、拆改、水电与隐蔽工程点位清单",
+    "分空间列出：墙体/下沉区/防水处理、给排水与地漏要求、强弱电插座预留（注明数量、离地高度或回路建议，例如大功率厨房小家电、洗烘、升降桌、智能马桶、灯带变压器检修口）、吊顶与窗帘盒预留尺寸。",
+    "",
+    "## 三、全屋主材、配色与定制要点",
+    "围绕定稿效果与风格基因，梳理瓷砖/地板通铺规格与排版、乳胶漆/微水泥、无拉手通顶柜、金属钢架/磨砂玻璃隔断、无主灯色温与防眩指标等可直接对标采购的参数要点。",
+    "",
+    "## 四、设计师 & 施工方交底确认清单",
+    "用 `- [ ] ...` 复选框形式整理 10–15 条开工前必须当面逐条核对确认的关键事项。",
+    "",
+    "直接输出 Markdown 正文，不要加多余寒暄或外层代码围栏。",
+  );
+
+  return lines.join("\n");
 }
 
 export function summarizePrompt(raw: string, maxLen = 72): string {

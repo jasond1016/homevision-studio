@@ -17,6 +17,12 @@ const patchSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   styleDna: styleDnaSchema.optional(),
   masterOverviewRenderId: z.string().nullable().optional(),
+  designBrief: z
+    .object({
+      content: z.string().max(40000),
+    })
+    .nullable()
+    .optional(),
 });
 
 export async function GET() {
@@ -57,6 +63,17 @@ export async function PATCH(request: Request) {
           draft.overviewRenders.some((r) => r.id === targetId)
         ) {
           draft.masterOverviewRenderId = targetId;
+        }
+      }
+      if (parsed.data.designBrief !== undefined) {
+        if (parsed.data.designBrief === null) {
+          draft.designBrief = null;
+        } else {
+          draft.designBrief = {
+            content: parsed.data.designBrief.content,
+            modelId: draft.designBrief?.modelId || "手动编辑",
+            generatedAt: new Date().toISOString(),
+          };
         }
       }
     });

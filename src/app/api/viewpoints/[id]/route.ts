@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { deleteImageFile, updateProject } from "@/lib/storage";
+import { deleteImageFileIfUnreferenced, updateProject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -91,6 +91,12 @@ export async function DELETE(
           if (render.annotatedPlanPath) {
             filesToDelete.push(render.annotatedPlanPath);
           }
+          if (render.markupImagePath) {
+            filesToDelete.push(render.markupImagePath);
+          }
+          if (render.extraRefPaths) {
+            filesToDelete.push(...render.extraRefPaths);
+          }
         } else {
           remaining.push(render);
         }
@@ -98,7 +104,9 @@ export async function DELETE(
       draft.viewpointRenders = remaining;
     });
 
-    await Promise.all(filesToDelete.map((f) => deleteImageFile(f)));
+    await Promise.all(
+      [...new Set(filesToDelete)].map((f) => deleteImageFileIfUnreferenced(f)),
+    );
     return NextResponse.json(project);
   } catch (err) {
     console.error("DELETE /api/viewpoints/[id] error:", err);

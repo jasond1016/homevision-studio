@@ -7,14 +7,18 @@ import {
   Download,
   ImagePlus,
   Loader2,
+  Moon,
+  PenTool,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Star,
+  Sun,
   Trash2,
   Wand2,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderAnnotatedFloorPlan } from "@/lib/annotate-floorplan";
@@ -44,6 +48,7 @@ import type {
   Viewpoint,
 } from "@/lib/types";
 import type { CompareOption } from "./CompareDialog";
+import type { LightboxItem } from "./ImageLightbox";
 
 interface ViewpointWorkspaceProps {
   project: ProjectState;
@@ -58,6 +63,8 @@ interface ViewpointWorkspaceProps {
     leftId?: string,
     rightId?: string,
   ) => void;
+  onOpenAnnotate: (render: RenderItem) => void;
+  onOpenLightbox: (items: LightboxItem[], index: number) => void;
   onToast: (msg: string, tone?: "ok" | "err") => void;
 }
 
@@ -69,6 +76,8 @@ export function ViewpointWorkspace({
   onOpenSettings,
   onOpenStyleDna,
   onOpenCompare,
+  onOpenAnnotate,
+  onOpenLightbox,
   onToast,
 }: ViewpointWorkspaceProps) {
   const [label, setLabel] = useState("");
@@ -95,6 +104,7 @@ export function ViewpointWorkspace({
   const [iterateFile, setIterateFile] = useState<File | null>(null);
   const [iterating, setIterating] = useState(false);
   const [rerunningId, setRerunningId] = useState<string | null>(null);
+  const [lightingSwitchId, setLightingSwitchId] = useState<string | null>(null);
 
   const composerRef = useRef<HTMLDivElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
@@ -330,6 +340,53 @@ export function ViewpointWorkspace({
     }
   }
 
+  async function handleQuickLightingSwitch(render: RenderItem) {
+    if (!settings?.hasApiKey || !settings?.baseUrl) {
+      onToast("请先在右上角「API 设置」中配置中转站", "err");
+      onOpenSettings();
+      return;
+    }
+    const targetLighting: LightingMood =
+      render.lighting === "warm-night" ? "daylight" : "warm-night";
+    const instructionText =
+      targetLighting === "warm-night"
+        ? "Convert the lighting of this exact interior to cozy evening architectural lighting: turn on 3000K-3500K recessed spotlights, concealed curtain-cove and under-cabinet LED strips, and soft warm floor/table lamps, with a serene blue-hour dusk sky visible outside windows."
+        : "Convert the lighting of this exact interior to bright natural morning/afternoon daylight streaming through the existing window openings, with artificial ceiling spotlights turned off and soft natural shadows across the floor and walls.";
+
+    setLightingSwitchId(render.id);
+    setErrorBox(null);
+    try {
+      const fd = new FormData();
+      fd.append("mode", "iterate");
+      fd.append("parentRenderId", render.id);
+      fd.append("viewpointId", render.viewpointId ?? "");
+      fd.append("modelKey", render.modelKey);
+      fd.append("aspectRatio", render.aspectRatio);
+      fd.append("lighting", targetLighting);
+      fd.append("instruction", instructionText);
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBox(data);
+        onToast(data.error || "光照版本生成失败", "err");
+        return;
+      }
+      onProjectChange(data.project);
+      onToast(
+        targetLighting === "warm-night"
+          ? "已生成夜晚开灯版，点「对比」可与白天效果拉滑块对比"
+          : "已生成白天日光版",
+        "ok",
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "光照切换异常";
+      setErrorBox({ error: msg });
+      onToast(msg, "err");
+    } finally {
+      setLightingSwitchId(null);
+    }
+  }
+
   async function handleRerunWithOtherModel(render: RenderItem) {
     if (!settings?.hasApiKey || !settings?.baseUrl) {
       onToast("请先在右上角「API 设置」中填写中转站地址与 API Key", "err");
@@ -501,22 +558,27 @@ export function ViewpointWorkspace({
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[var(--ink-muted)]">
-                所在空间
+                所在空间（可选或自定义）
               </label>
-              <select
+              <input
+                type="text"
+                list="room-type-options"
                 value={roomType}
-                onChange={(e) => {
-                  setRoomType(e.target.value);
-                  persistMeta({ roomType: e.target.value });
+                onChange={(e) => setRoomType(e.target.value)}
+                onBlur={() => {
+                  const trimmed = roomType.trim();
+                  if (trimmed && trimmed !== viewpoint.roomType) {
+                    persistMeta({ roomType: trimmed });
+                  }
                 }}
+                placeholder="如：衣帽间 / 儿童房"
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-xs font-medium outline-none focus:border-[var(--accent)] focus:bg-[var(--surface)]"
-              >
+              />
+              <datalist id="room-type-options">
                 {ROOM_TYPE_PRESETS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
+                  <option key={r} value={r} />
                 ))}
-              </select>
+              </datalist>
             </div>
           </div>
 
@@ -892,11 +954,25 @@ export function ViewpointWorkspace({
             const otherModel: ModelKey =
               render.modelKey === "gemini" ? "gpt" : "gemini";
             const isRerunning = rerunningId === render.id;
+            const isSwitchingLight = lightingSwitchId === render.id;
+            const isNight = render.lighting === "warm-night";
             const usedMaster =
               render.usedMasterOverview ??
               render.fullPrompt.includes("Whole-Home 3D Isometric Overview anchor");
             const isFinal = viewpoint.finalRenderId === render.id;
             const isIterOpen = iteratingRenderId === render.id;
+
+            const lightboxItems: LightboxItem[] = viewpointRenders.map((r) => {
+              const rv = versionMap.get(r.id) ?? "v?";
+              return {
+                id: r.id,
+                url: fileUrl(r.imagePath),
+                title: `${viewpoint.label} · ${rv}`,
+                subtitle: `${modelShortName(r.modelKey)} · ${lightingLabel(r.lighting)} · ${r.promptSummary}`,
+                downloadName: `${viewpoint.label}_${rv}.png`,
+              };
+            });
+            const renderIdx = viewpointRenders.findIndex((r) => r.id === render.id);
 
             return (
               <article
@@ -907,12 +983,21 @@ export function ViewpointWorkspace({
                     : "border-[var(--border)]"
                 }`}
               >
-                <div className="relative bg-[#1f1d1a]/5">
+                <div
+                  onClick={() =>
+                    onOpenLightbox(lightboxItems, Math.max(0, renderIdx))
+                  }
+                  className="group relative cursor-zoom-in bg-[#1f1d1a]/5"
+                >
                   <img
                     src={fileUrl(render.imagePath)}
                     alt={`${viewpoint.label} ${ver}`}
                     className="h-auto w-full object-cover"
                   />
+                  <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white opacity-0 transition group-hover:opacity-100">
+                    <ZoomIn className="size-3" />
+                    放大查看
+                  </span>
                   <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
                     <span className="rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
                       {ver}
@@ -959,6 +1044,35 @@ export function ViewpointWorkspace({
                     >
                       <Wand2 className="size-3" />
                       微调
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenAnnotate(render)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50/70 px-2.5 py-1 text-xs font-medium text-orange-800 transition hover:border-orange-400 hover:bg-orange-100"
+                    >
+                      <PenTool className="size-3" />
+                      圈画改图
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingLight || generating}
+                      onClick={() => handleQuickLightingSwitch(render)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-60"
+                    >
+                      {isSwitchingLight ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : isNight ? (
+                        <Sun className="size-3 text-amber-500" />
+                      ) : (
+                        <Moon className="size-3 text-indigo-500" />
+                      )}
+                      {isSwitchingLight
+                        ? "切换中…"
+                        : isNight
+                          ? "日光版"
+                          : "夜灯版"}
                     </button>
 
                     <button

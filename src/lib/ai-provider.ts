@@ -1,4 +1,9 @@
-import type { ApiProtocol, ApiSettings, ModelKey } from "./types";
+import type {
+  AnalysisProtocol,
+  ApiProtocol,
+  ApiSettings,
+  ModelKey,
+} from "./types";
 
 export interface InputImage {
   buffer: Buffer;
@@ -689,11 +694,176 @@ export async function generateImageWithRelay(
   );
 }
 
+function resolveTargetAuth(
+  settings: ApiSettings,
+  modelKey: ModelKey | "analysis",
+) {
+  if (modelKey === "analysis") {
+    const cfg = settings.analysisModel;
+    return {
+      baseUrl: normalizeBaseUrl(cfg.baseUrlOverride || settings.baseUrl),
+      apiKey: (cfg.apiKeyOverride || settings.apiKey || "").trim(),
+      modelId: cfg.modelId.trim(),
+      protocol: cfg.protocol as ApiProtocol,
+      label: "交底分析模型",
+    };
+  }
+  return resolveModelAuth(settings, modelKey);
+}
+
+export async function generateTextWithRelay(
+  settings: ApiSettings,
+  input: {
+    prompt: string;
+    images: InputImage[];
+    modelIdOverride?: string;
+    protocolOverride?: AnalysisProtocol;
+  },
+): Promise<{ text: string; modelId: string; endpoint: string }> {
+  const cfg = settings.analysisModel;
+  const baseUrl = normalizeBaseUrl(cfg.baseUrlOverride || settings.baseUrl);
+  const apiKey = (cfg.apiKeyOverride || settings.apiKey || "").trim();
+  const modelId = (input.modelIdOverride?.trim() || cfg.modelId).trim();
+  const protocol: AnalysisProtocol = input.protocolOverride || cfg.protocol;
+
+  if (!baseUrl || !apiKey || !modelId) {
+    throw new ProviderError("尚未配置交底分析模型参数", {
+      status: 400,
+      suggestion: "请在「API 设置」中填写中转站地址、API Key 和交底分析模型 ID。",
+    });
+  }
+
+  if (protocol === "gemini-native") {
+    const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+    const isOfficialGoogle = baseUrl.includes("generativelanguage.googleapis.com");
+    const parts: Record<string, unknown>[] = [{ text: input.prompt }];
+    for (const img of input.images) {
+      parts.push({
+        inlineData: {
+          mimeType: img.mimeType,
+          data: img.buffer.toString("base64"),
+        },
+      });
+    }
+    const body = JSON.stringify({ contents: [{ role: "user", parts }] });
+    let res = await fetchWithTimeout(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body,
+    });
+    if (res.status === 401 && !isOfficialGoogle) {
+      res = await fetchWithTimeout(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body,
+      });
+    }
+    const rawText = await res.text();
+    if (!res.ok) {
+      throw buildHttpError(res.status, rawText, endpoint, "gemini-native");
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new ProviderError("中转站返回的不是有效 JSON", {
+        status: 502,
+        rawSnippet: snippet(rawText),
+        endpoint,
+      });
+    }
+    const candidates = (parsed as { candidates?: unknown[] }).candidates;
+    const textParts: string[] = [];
+    if (Array.isArray(candidates)) {
+      for (const cand of candidates) {
+        const cParts = (cand as { content?: { parts?: unknown[] } })?.content
+          ?.parts;
+        if (!Array.isArray(cParts)) continue;
+        for (const p of cParts) {
+          const t = (p as { text?: unknown }).text;
+          if (typeof t === "string" && t.trim()) textParts.push(t);
+        }
+      }
+    }
+    const text = textParts.join("\n").trim();
+    if (!text) {
+      throw new ProviderError("分析模型未返回有效文本内容", {
+        status: 502,
+        rawSnippet: snippet(rawText),
+        endpoint,
+      });
+    }
+    return { text, modelId, endpoint };
+  }
+
+  // OpenAI Chat compatible multimodal endpoint
+  const endpoint = `${baseUrl}/v1/chat/completions`;
+  const content: Record<string, unknown>[] = [{ type: "text", text: input.prompt }];
+  for (const img of input.images) {
+    content.push({
+      type: "image_url",
+      image_url: {
+        url: `data:${img.mimeType};base64,${img.buffer.toString("base64")}`,
+      },
+    });
+  }
+  const res = await fetchWithTimeout(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: modelId,
+      messages: [{ role: "user", content }],
+    }),
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw buildHttpError(res.status, rawText, endpoint, "openai-chat");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new ProviderError("中转站返回的不是有效 JSON", {
+      status: 502,
+      rawSnippet: snippet(rawText),
+      endpoint,
+    });
+  }
+  const msgContent = (
+    parsed as {
+      choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[];
+    }
+  )?.choices?.[0]?.message?.content;
+  const text =
+    typeof msgContent === "string"
+      ? msgContent.trim()
+      : Array.isArray(msgContent)
+        ? msgContent
+            .map((p) => (typeof p?.text === "string" ? p.text : ""))
+            .join("\n")
+            .trim()
+        : "";
+  if (!text) {
+    throw new ProviderError("分析模型未返回有效文本内容", {
+      status: 502,
+      rawSnippet: snippet(rawText),
+      endpoint,
+    });
+  }
+  return { text, modelId, endpoint };
+}
+
 export async function testRelayConnection(
   settings: ApiSettings,
-  modelKey: ModelKey,
+  modelKey: ModelKey | "analysis",
 ): Promise<RelayTestResult> {
-  const { baseUrl, apiKey, modelId, protocol } = resolveModelAuth(
+  const { baseUrl, apiKey, modelId, protocol } = resolveTargetAuth(
     settings,
     modelKey,
   );

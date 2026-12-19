@@ -4,12 +4,16 @@ import {
   Anchor,
   Download,
   Loader2,
+  Moon,
+  PenTool,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Wand2,
+  ZoomIn,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { rasterizeImageToPng } from "@/lib/annotate-floorplan";
@@ -37,6 +41,7 @@ import type {
   RenderItem,
 } from "@/lib/types";
 import type { CompareOption } from "./CompareDialog";
+import type { LightboxItem } from "./ImageLightbox";
 
 interface OverviewStudioProps {
   project: ProjectState;
@@ -51,6 +56,8 @@ interface OverviewStudioProps {
     leftId?: string,
     rightId?: string,
   ) => void;
+  onOpenAnnotate: (render: RenderItem) => void;
+  onOpenLightbox: (items: LightboxItem[], index: number) => void;
   onToast: (msg: string, tone?: "ok" | "err") => void;
 }
 
@@ -62,12 +69,15 @@ export function OverviewStudio({
   onOpenSettings,
   onOpenStyleDna,
   onOpenCompare,
+  onOpenAnnotate,
+  onOpenLightbox,
   onToast,
 }: OverviewStudioProps) {
   const [modelKey, setModelKey] = useState<ModelKey>("gemini");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [lighting, setLighting] = useState<LightingMood>("daylight");
   const [selectedRefIds, setSelectedRefIds] = useState<string[]>([]);
+  const [selectedVpRenderIds, setSelectedVpRenderIds] = useState<string[]>([]);
   const [layoutNotes, setLayoutNotes] = useState("");
   const [generating, setGenerating] = useState(false);
   const [errorBox, setErrorBox] = useState<ApiErrorPayload | null>(null);
@@ -76,6 +86,7 @@ export function OverviewStudio({
   const [iterateText, setIterateText] = useState("");
   const [iterating, setIterating] = useState(false);
   const [rerunningId, setRerunningId] = useState<string | null>(null);
+  const [lightingSwitchId, setLightingSwitchId] = useState<string | null>(null);
   const composerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -95,21 +106,143 @@ export function OverviewStudio({
     [project.overviewRenders],
   );
 
+  const finalizedViewpointItems = useMemo(() => {
+    return project.viewpoints
+      .map((vp) => {
+        const render = vp.finalRenderId
+          ? project.viewpointRenders.find((r) => r.id === vp.finalRenderId)
+          : undefined;
+        if (!render) return null;
+        return { vp, render };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [project.viewpoints, project.viewpointRenders]);
+
+  const selectedVpLabels = useMemo(() => {
+    return selectedVpRenderIds
+      .map((rId) => {
+        const match = finalizedViewpointItems.find(
+          (item) => item.render.id === rId,
+        );
+        return match ? `${match.vp.label}（${match.vp.roomType}）` : null;
+      })
+      .filter((v): v is string => Boolean(v));
+  }, [selectedVpRenderIds, finalizedViewpointItems]);
+
   const previewPrompt = useMemo(
     () =>
       buildOverviewPrompt({
         styleDna: project.styleDna,
         layoutNotes,
         styleRefCount: selectedRefIds.length,
+        viewpointRefLabels: selectedVpLabels,
         lighting,
       }),
-    [project.styleDna, layoutNotes, selectedRefIds.length, lighting],
+    [
+      project.styleDna,
+      layoutNotes,
+      selectedRefIds.length,
+      selectedVpLabels,
+      lighting,
+    ],
   );
 
   function toggleRef(id: string) {
     setSelectedRefIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
+  }
+
+  function toggleVpRender(renderId: string) {
+    setSelectedVpRenderIds((prev) => {
+      if (prev.includes(renderId)) return prev.filter((id) => id !== renderId);
+      if (prev.length >= 4) {
+        onToast("最多同时附带 4 张已定稿房间图（保持中转站稳定）", "err");
+        return prev;
+      }
+      return [...prev, renderId];
+    });
+  }
+
+  function handleSyncFromViewpoints() {
+    const lines: string[] = [];
+    for (const vp of project.viewpoints) {
+      const target =
+        (vp.finalRenderId
+          ? project.viewpointRenders.find((r) => r.id === vp.finalRenderId)
+          : undefined) ??
+        [...project.viewpointRenders]
+          .filter((r) => r.viewpointId === vp.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      const parts: string[] = [];
+      if (vp.dimensions.trim()) parts.push(`尺寸 ${vp.dimensions.trim()}`);
+      if (vp.notes.trim()) parts.push(vp.notes.trim());
+      if (target?.userInstruction.trim())
+        parts.push(target.userInstruction.trim());
+      if (parts.length > 0) {
+        lines.push(`- ${vp.roomType}（${vp.label}）：${parts.join("；")}`);
+      }
+    }
+    if (lines.length === 0) {
+      onToast("各机位还没有填写空间说明或用户要求", "err");
+      return;
+    }
+    setLayoutNotes(lines.join("\n"));
+    if (finalizedViewpointItems.length > 0 && selectedVpRenderIds.length === 0) {
+      setSelectedVpRenderIds(
+        finalizedViewpointItems.slice(0, 4).map((item) => item.render.id),
+      );
+    }
+    onToast(
+      `已汇总 ${lines.length} 个机位布局说明${finalizedViewpointItems.length > 0 ? `并勾选最多 4 张定稿图` : ""}`,
+      "ok",
+    );
+  }
+
+  async function handleQuickLightingSwitch(render: RenderItem) {
+    if (!settings?.hasApiKey || !settings?.baseUrl) {
+      onToast("请先在右上角「API 设置」中配置中转站", "err");
+      onOpenSettings();
+      return;
+    }
+    const targetLighting: LightingMood =
+      render.lighting === "warm-night" ? "daylight" : "warm-night";
+    const instructionText =
+      targetLighting === "warm-night"
+        ? "Convert the lighting of this exact 3D isometric apartment cutaway to cozy evening architectural lighting: turn on 3000K-3500K recessed spotlights, concealed LED strips, and soft warm lamps in every room."
+        : "Convert the lighting of this exact 3D isometric apartment cutaway to bright natural daylight entering from the window openings with soft natural shadows.";
+
+    setLightingSwitchId(render.id);
+    setErrorBox(null);
+    try {
+      const fd = new FormData();
+      fd.append("mode", "iterate");
+      fd.append("parentRenderId", render.id);
+      fd.append("modelKey", render.modelKey);
+      fd.append("aspectRatio", render.aspectRatio);
+      fd.append("lighting", targetLighting);
+      fd.append("instruction", instructionText);
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBox(data);
+        onToast(data.error || "光照切换失败", "err");
+        return;
+      }
+      onProjectChange(data.project);
+      onToast(
+        targetLighting === "warm-night"
+          ? "已生成全屋夜晚开灯鸟瞰版"
+          : "已生成全屋白天日光鸟瞰版",
+        "ok",
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "光照切换异常";
+      setErrorBox({ error: msg });
+      onToast(msg, "err");
+    } finally {
+      setLightingSwitchId(null);
+    }
   }
 
   async function handleGenerateOverview() {
@@ -133,6 +266,12 @@ export function OverviewStudio({
       fd.append("lighting", lighting);
       fd.append("instruction", layoutNotes.trim());
       fd.append("referenceIds", JSON.stringify(selectedRefIds));
+      if (selectedVpRenderIds.length > 0) {
+        fd.append(
+          "finalizedViewpointRenderIds",
+          JSON.stringify(selectedVpRenderIds),
+        );
+      }
 
       // Rasterize SVG floor plans to PNG on the client for maximum relay compatibility
       if (project.floorPlan.path.toLowerCase().endsWith(".svg")) {
@@ -436,11 +575,60 @@ export function OverviewStudio({
             ))}
           </select>
 
+          <div className="rounded-xl border border-[var(--accent)]/25 bg-[var(--accent-soft)]/45 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[var(--ink)]">
+                反向同步各机位定稿布局
+              </span>
+              <button
+                type="button"
+                onClick={handleSyncFromViewpoints}
+                className="rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)] hover:text-white transition"
+              >
+                一键汇总各机位定稿说明
+              </button>
+            </div>
+            {finalizedViewpointItems.length > 0 ? (
+              <div className="mt-2.5 space-y-1.5">
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  勾选定稿图一并喂给 AI（最多 4 张，让鸟瞰对齐单房间细节）：
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {finalizedViewpointItems.map(({ vp, render }) => {
+                    const active = selectedVpRenderIds.includes(render.id);
+                    return (
+                      <button
+                        key={render.id}
+                        type="button"
+                        onClick={() => toggleVpRender(render.id)}
+                        title={`${vp.label}（${vp.roomType}）`}
+                        className={`relative h-12 w-16 overflow-clip rounded-lg border-2 transition ${
+                          active
+                            ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/25"
+                            : "border-[var(--border)] opacity-60 hover:opacity-100"
+                        }`}
+                      >
+                        <img
+                          src={fileUrl(render.imagePath)}
+                          alt={vp.label}
+                          className="size-full object-cover"
+                        />
+                        <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 py-0.5 text-[9px] text-white">
+                          {vp.roomType}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           <textarea
-            rows={3}
+            rows={4}
             value={layoutNotes}
             onChange={(e) => setLayoutNotes(e.target.value)}
-            placeholder="告诉 AI 你的初步功能布局想法（因为目前是纯原始结构图）：如 客厅沙发靠左墙、阳台打通放休闲椅、北书房做书桌+榻榻米"
+            placeholder="告诉 AI 你的初步功能布局想法，或点上方「一键汇总各机位定稿说明」自动填充"
             className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs leading-relaxed outline-none focus:border-[var(--accent)]"
           />
 
@@ -552,7 +740,20 @@ export function OverviewStudio({
               const otherModel: ModelKey =
                 render.modelKey === "gemini" ? "gpt" : "gemini";
               const isRerunning = rerunningId === render.id;
+              const isSwitchingLight = lightingSwitchId === render.id;
+              const isNight = render.lighting === "warm-night";
               const isIterOpen = iteratingId === render.id;
+              const lightboxItems: LightboxItem[] = orderedRenders.map((r) => {
+                const rv = versionMap.get(r.id) ?? "v?";
+                return {
+                  id: r.id,
+                  url: fileUrl(r.imagePath),
+                  title: `全屋 3D 鸟瞰 · ${rv}`,
+                  subtitle: `${modelShortName(r.modelKey)} · ${lightingLabel(r.lighting)} · ${r.promptSummary}`,
+                  downloadName: `全屋3D鸟瞰_${rv}.png`,
+                };
+              });
+              const renderIdx = orderedRenders.findIndex((r) => r.id === render.id);
 
               return (
                 <article
@@ -563,12 +764,21 @@ export function OverviewStudio({
                       : "border-[var(--border)]"
                   }`}
                 >
-                  <div className="relative bg-[#1f1d1a]/5">
+                  <div
+                    onClick={() =>
+                      onOpenLightbox(lightboxItems, Math.max(0, renderIdx))
+                    }
+                    className="group relative cursor-zoom-in bg-[#1f1d1a]/5"
+                  >
                     <img
                       src={fileUrl(render.imagePath)}
                       alt={`3D 鸟瞰 ${ver}`}
                       className="h-auto w-full object-cover"
                     />
+                    <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white opacity-0 transition group-hover:opacity-100">
+                      <ZoomIn className="size-3" />
+                      放大查看
+                    </span>
                     <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                       <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                         {ver}
@@ -622,6 +832,35 @@ export function OverviewStudio({
                       >
                         <Wand2 className="size-3" />
                         微调
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenAnnotate(render)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50/70 px-2.5 py-1 text-xs font-medium text-orange-800 transition hover:border-orange-400 hover:bg-orange-100"
+                      >
+                        <PenTool className="size-3" />
+                        圈画改图
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSwitchingLight || generating}
+                        onClick={() => handleQuickLightingSwitch(render)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-60"
+                      >
+                        {isSwitchingLight ? (
+                          <Loader2 className="size-3 animate-spin" />
+                        ) : isNight ? (
+                          <Sun className="size-3 text-amber-500" />
+                        ) : (
+                          <Moon className="size-3 text-indigo-500" />
+                        )}
+                        {isSwitchingLight
+                          ? "切换中…"
+                          : isNight
+                            ? "日光版"
+                            : "夜灯版"}
                       </button>
 
                       <button

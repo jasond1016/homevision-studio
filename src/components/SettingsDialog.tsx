@@ -10,7 +10,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PROTOCOL_OPTIONS } from "@/lib/presets";
-import type { ApiProtocol, ModelKey, PublicApiSettings } from "@/lib/types";
+import type {
+  AnalysisProtocol,
+  ApiProtocol,
+  ModelKey,
+  PublicApiSettings,
+} from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
 
 interface SettingsDialogProps {
@@ -68,9 +73,25 @@ export function SettingsDialog({
   const [expandedOverride, setExpandedOverride] = useState<
     Record<ModelKey, boolean>
   >({ gemini: false, gpt: false });
-  const [testState, setTestState] = useState<Record<ModelKey, TestState>>({
+  const [testState, setTestState] = useState<
+    Record<ModelKey | "analysis", TestState>
+  >({
     gemini: { loading: false },
     gpt: { loading: false },
+    analysis: { loading: false },
+  });
+  const [analysisDraft, setAnalysisDraft] = useState<{
+    modelId: string;
+    protocol: AnalysisProtocol;
+    baseUrlOverride: string;
+    apiKeyOverride: string;
+    clearApiKeyOverride: boolean;
+  }>({
+    modelId: "gemini-2.5-flash",
+    protocol: "openai-chat",
+    baseUrlOverride: "",
+    apiKeyOverride: "",
+    clearApiKeyOverride: false,
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -109,7 +130,18 @@ export function SettingsDialog({
           settings.models.gpt.hasApiKeyOverride,
       ),
     });
-    setTestState({ gemini: { loading: false }, gpt: { loading: false } });
+    setAnalysisDraft({
+      modelId: settings.analysisModel.modelId,
+      protocol: settings.analysisModel.protocol,
+      baseUrlOverride: settings.analysisModel.baseUrlOverride,
+      apiKeyOverride: "",
+      clearApiKeyOverride: false,
+    });
+    setTestState({
+      gemini: { loading: false },
+      gpt: { loading: false },
+      analysis: { loading: false },
+    });
     setSaveError("");
   }, [open, settings]);
 
@@ -137,10 +169,17 @@ export function SettingsDialog({
           clearApiKeyOverride: models.gpt.clearApiKeyOverride,
         },
       },
+      analysisModel: {
+        modelId: analysisDraft.modelId.trim() || "gemini-2.5-flash",
+        protocol: analysisDraft.protocol,
+        baseUrlOverride: analysisDraft.baseUrlOverride.trim(),
+        apiKeyOverride: analysisDraft.apiKeyOverride.trim() || undefined,
+        clearApiKeyOverride: analysisDraft.clearApiKeyOverride,
+      },
     };
   }
 
-  async function handleTest(key: ModelKey) {
+  async function handleTest(key: ModelKey | "analysis") {
     setTestState((prev) => ({ ...prev, [key]: { loading: true } }));
     try {
       const res = await fetch("/api/settings/test", {
@@ -500,6 +539,79 @@ export function SettingsDialog({
         <div className="space-y-3">
           {renderModelCard("gemini")}
           {renderModelCard("gpt")}
+
+          {/* Model Slot C: Multimodal Text Analysis for Construction Brief */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex size-2 rounded-full bg-indigo-500" />
+                <span className="text-sm font-semibold text-[var(--ink)]">
+                  模型槽 C · 交底书与尺寸避坑分析（多模态文字）
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleTest("analysis")}
+                disabled={testState.analysis.loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-60"
+              >
+                {testState.analysis.loading ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : null}
+                测试连接
+              </button>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ink-muted)]">
+                  分析模型 ID
+                </label>
+                <input
+                  type="text"
+                  value={analysisDraft.modelId}
+                  onChange={(e) =>
+                    setAnalysisDraft((prev) => ({
+                      ...prev,
+                      modelId: e.target.value,
+                    }))
+                  }
+                  placeholder="gemini-2.5-flash / gpt-4o"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ink-muted)]">
+                  调用协议
+                </label>
+                <select
+                  value={analysisDraft.protocol}
+                  onChange={(e) =>
+                    setAnalysisDraft((prev) => ({
+                      ...prev,
+                      protocol: e.target.value as AnalysisProtocol,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="openai-chat">OpenAI Chat 兼容 (/v1/chat/completions)</option>
+                  <option value="gemini-native">Gemini 原生 (/v1beta generateContent)</option>
+                </select>
+              </div>
+            </div>
+            {testState.analysis.message ? (
+              <div
+                className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+                  testState.analysis.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+              >
+                <p className="font-medium leading-relaxed">
+                  {testState.analysis.message}
+                </p>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {saveError ? (

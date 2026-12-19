@@ -16,8 +16,10 @@ const modelPatchSchema = z.object({
   clearApiKeyOverride: z.boolean().optional(),
 });
 
+const analysisProtocolEnum = z.enum(["openai-chat", "gemini-native"]);
+
 const testSchema = z.object({
-  modelKey: z.enum(["gemini", "gpt"]),
+  modelKey: z.enum(["gemini", "gpt", "analysis"]),
   draftSettings: z
     .object({
       baseUrl: z.string().optional(),
@@ -28,6 +30,15 @@ const testSchema = z.object({
         .object({
           gemini: modelPatchSchema.optional(),
           gpt: modelPatchSchema.optional(),
+        })
+        .optional(),
+      analysisModel: z
+        .object({
+          modelId: z.string().optional(),
+          protocol: analysisProtocolEnum.optional(),
+          baseUrlOverride: z.string().optional(),
+          apiKeyOverride: z.string().optional(),
+          clearApiKeyOverride: z.boolean().optional(),
         })
         .optional(),
     })

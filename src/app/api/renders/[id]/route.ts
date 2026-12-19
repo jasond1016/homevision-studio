@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { deleteImageFile, updateProject } from "@/lib/storage";
+import { deleteImageFileIfUnreferenced, updateProject } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -12,13 +12,12 @@ export async function DELETE(
     const filesToDelete: string[] = [];
 
     const project = await updateProject((draft) => {
-      const candidateSharedFiles: string[] = [];
-
       const ov = draft.overviewRenders.find((r) => r.id === id);
       if (ov) {
         filesToDelete.push(ov.imagePath);
-        if (ov.annotatedPlanPath) candidateSharedFiles.push(ov.annotatedPlanPath);
-        if (ov.extraRefPaths) candidateSharedFiles.push(...ov.extraRefPaths);
+        if (ov.annotatedPlanPath) filesToDelete.push(ov.annotatedPlanPath);
+        if (ov.markupImagePath) filesToDelete.push(ov.markupImagePath);
+        if (ov.extraRefPaths) filesToDelete.push(...ov.extraRefPaths);
         draft.overviewRenders = draft.overviewRenders.filter((r) => r.id !== id);
         if (draft.masterOverviewRenderId === id) {
           draft.masterOverviewRenderId = draft.overviewRenders[0]?.id ?? null;
@@ -29,9 +28,11 @@ export async function DELETE(
       if (vpRender) {
         filesToDelete.push(vpRender.imagePath);
         if (vpRender.annotatedPlanPath)
-          candidateSharedFiles.push(vpRender.annotatedPlanPath);
+          filesToDelete.push(vpRender.annotatedPlanPath);
+        if (vpRender.markupImagePath)
+          filesToDelete.push(vpRender.markupImagePath);
         if (vpRender.extraRefPaths)
-          candidateSharedFiles.push(...vpRender.extraRefPaths);
+          filesToDelete.push(...vpRender.extraRefPaths);
         draft.viewpointRenders = draft.viewpointRenders.filter((r) => r.id !== id);
         for (const vp of draft.viewpoints) {
           if (vp.finalRenderId === id) {
@@ -39,25 +40,11 @@ export async function DELETE(
           }
         }
       }
-
-      // Only delete annotated plan / extra ref snapshots if no remaining render references them
-      if (candidateSharedFiles.length > 0) {
-        const stillReferenced = new Set<string>();
-        for (const r of [...draft.overviewRenders, ...draft.viewpointRenders]) {
-          if (r.annotatedPlanPath) stillReferenced.add(r.annotatedPlanPath);
-          if (r.extraRefPaths) {
-            for (const p of r.extraRefPaths) stillReferenced.add(p);
-          }
-        }
-        for (const f of candidateSharedFiles) {
-          if (!stillReferenced.has(f)) {
-            filesToDelete.push(f);
-          }
-        }
-      }
     });
 
-    await Promise.all(filesToDelete.map((f) => deleteImageFile(f)));
+    await Promise.all(
+      [...new Set(filesToDelete)].map((f) => deleteImageFileIfUnreferenced(f)),
+    );
     return NextResponse.json(project);
   } catch (err) {
     console.error("DELETE /api/renders/[id] error:", err);

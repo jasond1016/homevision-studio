@@ -111,6 +111,8 @@ export async function POST(request: Request) {
     let sitePhotoPathSnap: string | undefined;
     let referenceIdsSnap: string[] = [];
     let extraRefPathsSnap: string[] = [];
+    let markupImagePathSnap: string | undefined;
+    let sourceViewpointRenderIdsSnap: string[] = [];
     let rerunFromIdSnap: string | undefined;
     let promptSummaryText = "";
 
@@ -151,6 +153,33 @@ export async function POST(request: Request) {
         inputImages.push(planData);
       }
 
+      // Accept optional finalized viewpoint renders to sync room designs into the 3D overview
+      const vpRenderIdsRaw = formData.get("finalizedViewpointRenderIds");
+      let requestedVpRenderIds: string[] = [];
+      if (typeof vpRenderIdsRaw === "string" && vpRenderIdsRaw.trim()) {
+        try {
+          const parsed = JSON.parse(vpRenderIdsRaw);
+          if (Array.isArray(parsed)) {
+            requestedVpRenderIds = parsed
+              .filter((id): id is string => typeof id === "string")
+              .slice(0, 4);
+          }
+        } catch {
+          requestedVpRenderIds = [];
+        }
+      }
+      const viewpointRefLabels: string[] = [];
+      for (const rId of requestedVpRenderIds) {
+        const vpRender = project.viewpointRenders.find((r) => r.id === rId);
+        if (!vpRender) continue;
+        const vpImg = await readImageIfExists(vpRender.imagePath);
+        if (!vpImg) continue;
+        const vp = project.viewpoints.find((v) => v.id === vpRender.viewpointId);
+        inputImages.push(vpImg);
+        sourceViewpointRenderIdsSnap.push(vpRender.id);
+        viewpointRefLabels.push(vp ? `${vp.label}（${vp.roomType}）` : "已定稿房间");
+      }
+
       let styleRefCount = 0;
       for (const refId of referenceIds) {
         const ref = project.references.find((r) => r.id === refId);
@@ -174,6 +203,7 @@ export async function POST(request: Request) {
           styleDna: project.styleDna,
           layoutNotes: instruction,
           styleRefCount,
+          viewpointRefLabels,
           lighting,
         });
     } else if (mode === "viewpoint") {
@@ -282,6 +312,20 @@ export async function POST(request: Request) {
         project.viewpointRenders.find((r) => r.id === parentRenderId)
           ?.viewpointId ?? viewpointId;
       inputImages.push(await readImageFile(parent.imagePath));
+
+      const markupFile = formData.get("markupImage");
+      let hasMarkupGuide = false;
+      if (markupFile instanceof File && markupFile.size > 0) {
+        const markupInput = await fileToInputImage(markupFile, "markup-guide.png");
+        markupImagePathSnap = await saveImageBuffer(
+          "inputs",
+          markupInput.buffer,
+          markupInput.mimeType,
+        );
+        inputImages.push(markupInput);
+        hasMarkupGuide = true;
+      }
+
       let hasExtraRef = false;
       for (const refId of referenceIds) {
         const ref = project.references.find((r) => r.id === refId);
@@ -304,6 +348,7 @@ export async function POST(request: Request) {
           styleDna: project.styleDna,
           editInstruction: instruction,
           hasExtraRef,
+          hasMarkupGuide,
           lighting: formData.has("lighting") ? lighting : undefined,
         });
     } else if (mode === "rerun") {
@@ -337,6 +382,8 @@ export async function POST(request: Request) {
       sitePhotoPathSnap = source.sitePhotoPath;
       referenceIdsSnap = [...(source.referenceIds ?? [])];
       extraRefPathsSnap = [...(source.extraRefPaths ?? [])];
+      markupImagePathSnap = source.markupImagePath;
+      sourceViewpointRenderIdsSnap = [...(source.sourceViewpointRenderIds ?? [])];
       rerunFromIdSnap = source.id;
 
       if (source.parentId) {
@@ -350,6 +397,10 @@ export async function POST(request: Request) {
           );
         }
         inputImages.push(await readImageFile(parent.imagePath));
+        if (source.markupImagePath) {
+          const markupImg = await readImageIfExists(source.markupImagePath);
+          if (markupImg) inputImages.push(markupImg);
+        }
       } else if (source.kind === "overview") {
         const overviewPlanFile = formData.get("overviewFloorPlan");
         if (overviewPlanFile instanceof File && overviewPlanFile.size > 0) {
@@ -361,6 +412,12 @@ export async function POST(request: Request) {
             { error: "未找到原始户型结构图，无法重跑鸟瞰图" },
             { status: 400 },
           );
+        }
+        for (const rId of sourceViewpointRenderIdsSnap) {
+          const vpRender = project.viewpointRenders.find((r) => r.id === rId);
+          if (!vpRender) continue;
+          const vpImg = await readImageIfExists(vpRender.imagePath);
+          if (vpImg) inputImages.push(vpImg);
         }
       } else {
         const annotatedImg = await readImageIfExists(source.annotatedPlanPath);
@@ -461,6 +518,11 @@ export async function POST(request: Request) {
       sitePhotoPath: sitePhotoPathSnap,
       referenceIds: referenceIdsSnap.length > 0 ? referenceIdsSnap : undefined,
       extraRefPaths: extraRefPathsSnap.length > 0 ? extraRefPathsSnap : undefined,
+      markupImagePath: markupImagePathSnap,
+      sourceViewpointRenderIds:
+        sourceViewpointRenderIdsSnap.length > 0
+          ? sourceViewpointRenderIdsSnap
+          : undefined,
       rerunFromId: rerunFromIdSnap,
       createdAt: new Date().toISOString(),
     };

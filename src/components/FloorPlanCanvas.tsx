@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { fileUrl, readImageDimensions } from "@/lib/client-utils";
+import { ROOM_TYPE_PRESETS } from "@/lib/presets";
 import type { ProjectState, Viewpoint } from "@/lib/types";
 
 interface FloorPlanCanvasProps {
@@ -41,6 +42,7 @@ export function FloorPlanCanvas({
   onToast,
 }: FloorPlanCanvasProps) {
   const [toolMode, setToolMode] = useState<ToolMode>("select");
+  const [placeRoomType, setPlaceRoomType] = useState<string>("客厅");
   const [uploading, setUploading] = useState(false);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -119,12 +121,13 @@ export function FloorPlanCanvas({
     if (!pt) return;
 
     const nextIdx = project.viewpoints.length + 1;
+    const chosenRoom = placeRoomType.trim() || "客厅";
     const res = await fetch("/api/viewpoints", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        label: `机位 ${nextIdx}`,
-        roomType: "客厅",
+        label: `${chosenRoom} · 机位 ${nextIdx}`,
+        roomType: chosenRoom,
         x: pt.x,
         y: pt.y,
         angle: 0,
@@ -342,9 +345,34 @@ export function FloorPlanCanvas({
       {/* Interactive Canvas */}
       <div className="arch-grid-bg relative p-4 sm:p-6">
         {toolMode === "place" ? (
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white shadow-sm">
-            <Crosshair className="size-3.5" />
-            点击户型图上你想“站立观察”的位置，即可放置相机机位
+          <div className="mb-3 space-y-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/60 p-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--accent)]">
+              <Crosshair className="size-3.5" />
+              先选要放置的空间类型，再点击户型图对应位置：
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ROOM_TYPE_PRESETS.slice(0, 11).map((rt) => (
+                <button
+                  key={rt}
+                  type="button"
+                  onClick={() => setPlaceRoomType(rt)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    placeRoomType === rt
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {rt}
+                </button>
+              ))}
+              <input
+                type="text"
+                value={placeRoomType}
+                onChange={(e) => setPlaceRoomType(e.target.value)}
+                placeholder="或输入自定义"
+                className="w-28 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] outline-none focus:border-[var(--accent)]"
+              />
+            </div>
           </div>
         ) : null}
 
