@@ -354,7 +354,8 @@ export type FileCategory =
   | "references"
   | "renders"
   | "annotated"
-  | "photos";
+  | "photos"
+  | "inputs";
 
 export async function saveImageBuffer(
   category: FileCategory,

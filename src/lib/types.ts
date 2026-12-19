@@ -83,6 +83,12 @@ export interface RenderItem {
   userInstruction: string;
   aspectRatio: AspectRatio;
   lighting: LightingMood;
+  usedMasterOverview?: boolean;
+  masterOverviewPath?: string;
+  sitePhotoPath?: string;
+  referenceIds?: string[];
+  extraRefPaths?: string[];
+  rerunFromId?: string;
   createdAt: string;
 }
 

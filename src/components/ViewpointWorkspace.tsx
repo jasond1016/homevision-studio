@@ -7,6 +7,8 @@ import {
   Download,
   ImagePlus,
   Loader2,
+  RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -92,7 +94,9 @@ export function ViewpointWorkspace({
   const [iterateLighting, setIterateLighting] = useState<LightingMood>("daylight");
   const [iterateFile, setIterateFile] = useState<File | null>(null);
   const [iterating, setIterating] = useState(false);
+  const [rerunningId, setRerunningId] = useState<string | null>(null);
 
+  const composerRef = useRef<HTMLDivElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
   const sitePhotoRef = useRef<HTMLInputElement>(null);
   const iterateFileRef = useRef<HTMLInputElement>(null);
@@ -326,6 +330,64 @@ export function ViewpointWorkspace({
     }
   }
 
+  async function handleRerunWithOtherModel(render: RenderItem) {
+    if (!settings?.hasApiKey || !settings?.baseUrl) {
+      onToast("请先在右上角「API 设置」中填写中转站地址与 API Key", "err");
+      onOpenSettings();
+      return;
+    }
+    const targetModel: ModelKey = render.modelKey === "gemini" ? "gpt" : "gemini";
+    setRerunningId(render.id);
+    setErrorBox(null);
+    try {
+      const fd = new FormData();
+      fd.append("mode", "rerun");
+      fd.append("sourceRenderId", render.id);
+      fd.append("modelKey", targetModel);
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBox(data);
+        onToast(data.error || "换模型重跑失败", "err");
+        return;
+      }
+      onProjectChange(data.project);
+      onToast(
+        `已用 ${modelShortName(targetModel)} 按相同输入重跑完成，点「对比」可直接拉滑块看差异`,
+        "ok",
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "重跑异常";
+      setErrorBox({ error: msg });
+      onToast(msg, "err");
+    } finally {
+      setRerunningId(null);
+    }
+  }
+
+  function handleRefillFromRender(render: RenderItem) {
+    const otherModel: ModelKey = render.modelKey === "gemini" ? "gpt" : "gemini";
+    setInstruction(render.userInstruction);
+    setAspectRatio(render.aspectRatio);
+    setLighting(render.lighting);
+    setModelKey(otherModel);
+    const inferredMaster =
+      render.usedMasterOverview ??
+      render.fullPrompt.includes("Whole-Home 3D Isometric Overview anchor");
+    setUseMasterOverview(inferredMaster);
+    if (render.referenceIds) {
+      const validIds = render.referenceIds.filter((id) =>
+        project.references.some((ref) => ref.id === id),
+      );
+      setSelectedRefIds(validIds);
+    }
+    composerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    onToast(
+      `已回填该版参数并切换为 ${modelShortName(otherModel)}，可直接修改或点生成`,
+      "ok",
+    );
+  }
+
   async function handleToggleFinal(renderId: string) {
     if (!viewpoint) return;
     const nextFinal = viewpoint.finalRenderId === renderId ? null : renderId;
@@ -378,11 +440,13 @@ export function ViewpointWorkspace({
       });
     }
     const leftId =
-      render.parentId && options.some((o) => o.id === render.parentId)
-        ? render.parentId
-        : render.annotatedPlanPath
-          ? `annotated-${render.id}`
-          : options.find((o) => o.id !== render.id)?.id ?? render.id;
+      render.rerunFromId && options.some((o) => o.id === render.rerunFromId)
+        ? render.rerunFromId
+        : render.parentId && options.some((o) => o.id === render.parentId)
+          ? render.parentId
+          : render.annotatedPlanPath
+            ? `annotated-${render.id}`
+            : options.find((o) => o.id !== render.id)?.id ?? render.id;
 
     onOpenCompare(`对比 · ${viewpoint.label}`, options, leftId, render.id);
   }
@@ -412,7 +476,10 @@ export function ViewpointWorkspace({
   return (
     <aside className="flex flex-col gap-4">
       {/* Viewpoint Meta + Composer */}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
+      <div
+        ref={composerRef}
+        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs"
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 grid gap-2 sm:grid-cols-2">
             <div>
@@ -819,6 +886,15 @@ export function ViewpointWorkspace({
             const parentVer = render.parentId
               ? versionMap.get(render.parentId)
               : undefined;
+            const rerunVer = render.rerunFromId
+              ? versionMap.get(render.rerunFromId)
+              : undefined;
+            const otherModel: ModelKey =
+              render.modelKey === "gemini" ? "gpt" : "gemini";
+            const isRerunning = rerunningId === render.id;
+            const usedMaster =
+              render.usedMasterOverview ??
+              render.fullPrompt.includes("Whole-Home 3D Isometric Overview anchor");
             const isFinal = viewpoint.finalRenderId === render.id;
             const isIterOpen = iteratingRenderId === render.id;
 
@@ -840,7 +916,11 @@ export function ViewpointWorkspace({
                   <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
                     <span className="rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
                       {ver}
-                      {parentVer ? ` · 基于 ${parentVer}` : ""}
+                      {rerunVer
+                        ? ` · 同 ${rerunVer} 重跑`
+                        : parentVer
+                          ? ` · 基于 ${parentVer}`
+                          : ""}
                     </span>
                     <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-[var(--ink)]">
                       {modelShortName(render.modelKey)}
@@ -879,6 +959,31 @@ export function ViewpointWorkspace({
                     >
                       <Wand2 className="size-3" />
                       微调
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isRerunning || generating}
+                      onClick={() => handleRerunWithOtherModel(render)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-60"
+                    >
+                      {isRerunning ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="size-3" />
+                      )}
+                      {isRerunning
+                        ? "重跑中…"
+                        : `用 ${modelShortName(otherModel)} 重跑`}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRefillFromRender(render)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                    >
+                      <RotateCcw className="size-3" />
+                      回填参数
                     </button>
 
                     <button
@@ -927,6 +1032,33 @@ export function ViewpointWorkspace({
                       <Trash2 className="size-3.5" />
                     </button>
                   </div>
+
+                  <details className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/60 text-[11px]">
+                    <summary className="cursor-pointer select-none px-2.5 py-1.5 font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]">
+                      查看当时输入与完整提示词
+                    </summary>
+                    <div className="space-y-1.5 border-t border-[var(--border)] px-2.5 py-2 text-[var(--ink-muted)]">
+                      <p>
+                        <strong className="text-[var(--ink)]">用户输入：</strong>
+                        {render.userInstruction || "（未填额外补充，仅按全屋风格基因生成）"}
+                      </p>
+                      <p>
+                        <strong className="text-[var(--ink)]">参数快照：</strong>
+                        {render.modelId} · {render.aspectRatio} ·{" "}
+                        {lightingLabel(render.lighting)} ·{" "}
+                        {usedMaster ? "含全屋 3D 鸟瞰锚点" : "未含 3D 鸟瞰锚点"}
+                        {render.referenceIds?.length
+                          ? ` · 参考图 ${render.referenceIds.length} 张`
+                          : ""}
+                        {render.extraRefPaths?.length
+                          ? ` · 临时图 ${render.extraRefPaths.length} 张`
+                          : ""}
+                      </p>
+                      <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 font-mono text-[10.5px] leading-relaxed text-[var(--ink-muted)]">
+                        {render.fullPrompt}
+                      </pre>
+                    </div>
+                  </details>
 
                   {isIterOpen ? (
                     <div className="space-y-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/40 p-3">

@@ -64,17 +64,20 @@ export async function POST(request: Request) {
     const mode = String(formData.get("mode") ?? "viewpoint") as
       | "overview"
       | "viewpoint"
-      | "iterate";
+      | "iterate"
+      | "rerun";
     const modelKey = parseModelKey(formData.get("modelKey"), settings.defaultModel);
-    const aspectRatio = parseAspectRatio(formData.get("aspectRatio"));
-    const lighting = parseLighting(formData.get("lighting"));
-    const instruction = String(formData.get("instruction") ?? "").trim();
+    let aspectRatio = parseAspectRatio(formData.get("aspectRatio"));
+    let lighting = parseLighting(formData.get("lighting"));
+    let instruction = String(formData.get("instruction") ?? "").trim();
     const customPromptOverride = String(
       formData.get("customPromptOverride") ?? "",
     ).trim();
-    const viewpointId = String(formData.get("viewpointId") ?? "").trim() || undefined;
-    const parentRenderId =
+    let viewpointId = String(formData.get("viewpointId") ?? "").trim() || undefined;
+    let parentRenderId =
       String(formData.get("parentRenderId") ?? "").trim() || undefined;
+    const sourceRenderId =
+      String(formData.get("sourceRenderId") ?? "").trim() || undefined;
     const useMasterOverview =
       String(formData.get("useMasterOverview") ?? "true") !== "false";
 
@@ -103,6 +106,32 @@ export async function POST(request: Request) {
     const inputImages: InputImage[] = [];
     let kind: "overview" | "viewpoint" = "viewpoint";
     let annotatedPlanPath: string | undefined;
+    let usedMasterOverviewSnap: boolean | undefined;
+    let masterOverviewPathSnap: string | undefined;
+    let sitePhotoPathSnap: string | undefined;
+    let referenceIdsSnap: string[] = [];
+    let extraRefPathsSnap: string[] = [];
+    let rerunFromIdSnap: string | undefined;
+    let promptSummaryText = "";
+
+    const saveExtraFiles = async () => {
+      const saved: string[] = [];
+      for (const extra of extraFiles) {
+        saved.push(
+          await saveImageBuffer("inputs", extra.buffer, extra.mimeType),
+        );
+      }
+      return saved;
+    };
+
+    const readImageIfExists = async (relPath: string | undefined) => {
+      if (!relPath) return null;
+      try {
+        return await readImageFile(relPath);
+      } catch {
+        return null;
+      }
+    };
 
     if (mode === "overview") {
       kind = "overview";
@@ -128,7 +157,11 @@ export async function POST(request: Request) {
         if (!ref) continue;
         const img = await readImageFile(ref.path);
         inputImages.push(img);
+        referenceIdsSnap.push(ref.id);
         styleRefCount++;
+      }
+      if (extraFiles.length > 0) {
+        extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
         inputImages.push(extra);
@@ -184,13 +217,16 @@ export async function POST(request: Request) {
         if (master) {
           inputImages.push(await readImageFile(master.imagePath));
           hasMasterOverview = true;
+          masterOverviewPathSnap = master.imagePath;
         }
       }
+      usedMasterOverviewSnap = hasMasterOverview;
 
       let hasSitePhoto = false;
       if (viewpoint.sitePhotoPath) {
         inputImages.push(await readImageFile(viewpoint.sitePhotoPath));
         hasSitePhoto = true;
+        sitePhotoPathSnap = viewpoint.sitePhotoPath;
       }
 
       let styleRefCount = 0;
@@ -198,7 +234,11 @@ export async function POST(request: Request) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
         inputImages.push(await readImageFile(ref.path));
+        referenceIdsSnap.push(ref.id);
         styleRefCount++;
+      }
+      if (extraFiles.length > 0) {
+        extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
         inputImages.push(extra);
@@ -238,13 +278,20 @@ export async function POST(request: Request) {
       }
 
       kind = parent.kind;
+      viewpointId =
+        project.viewpointRenders.find((r) => r.id === parentRenderId)
+          ?.viewpointId ?? viewpointId;
       inputImages.push(await readImageFile(parent.imagePath));
       let hasExtraRef = false;
       for (const refId of referenceIds) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
         inputImages.push(await readImageFile(ref.path));
+        referenceIdsSnap.push(ref.id);
         hasExtraRef = true;
+      }
+      if (extraFiles.length > 0) {
+        extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
         inputImages.push(extra);
@@ -259,6 +306,120 @@ export async function POST(request: Request) {
           hasExtraRef,
           lighting: formData.has("lighting") ? lighting : undefined,
         });
+    } else if (mode === "rerun") {
+      if (!sourceRenderId) {
+        return NextResponse.json(
+          { error: "缺少要重跑的历史方案 ID" },
+          { status: 400 },
+        );
+      }
+      const source =
+        project.overviewRenders.find((r) => r.id === sourceRenderId) ??
+        project.viewpointRenders.find((r) => r.id === sourceRenderId);
+      if (!source) {
+        return NextResponse.json(
+          { error: "未找到对应的历史方案记录" },
+          { status: 404 },
+        );
+      }
+
+      kind = source.kind;
+      viewpointId = source.viewpointId;
+      parentRenderId = source.parentId;
+      aspectRatio = source.aspectRatio;
+      lighting = source.lighting;
+      instruction = source.userInstruction;
+      fullPrompt = source.fullPrompt;
+      promptSummaryText = source.promptSummary;
+      annotatedPlanPath = source.annotatedPlanPath;
+      usedMasterOverviewSnap = source.usedMasterOverview;
+      masterOverviewPathSnap = source.masterOverviewPath;
+      sitePhotoPathSnap = source.sitePhotoPath;
+      referenceIdsSnap = [...(source.referenceIds ?? [])];
+      extraRefPathsSnap = [...(source.extraRefPaths ?? [])];
+      rerunFromIdSnap = source.id;
+
+      if (source.parentId) {
+        const parent =
+          project.overviewRenders.find((r) => r.id === source.parentId) ??
+          project.viewpointRenders.find((r) => r.id === source.parentId);
+        if (!parent) {
+          return NextResponse.json(
+            { error: "该微调版本的基准父图已被删除，无法按原输入重跑" },
+            { status: 400 },
+          );
+        }
+        inputImages.push(await readImageFile(parent.imagePath));
+      } else if (source.kind === "overview") {
+        const overviewPlanFile = formData.get("overviewFloorPlan");
+        if (overviewPlanFile instanceof File && overviewPlanFile.size > 0) {
+          inputImages.push(await fileToInputImage(overviewPlanFile, "floorplan.png"));
+        } else if (project.floorPlan) {
+          inputImages.push(await readImageFile(project.floorPlan.path));
+        } else {
+          return NextResponse.json(
+            { error: "未找到原始户型结构图，无法重跑鸟瞰图" },
+            { status: 400 },
+          );
+        }
+      } else {
+        const annotatedImg = await readImageIfExists(source.annotatedPlanPath);
+        if (annotatedImg) {
+          inputImages.push(annotatedImg);
+        } else if (project.floorPlan) {
+          inputImages.push(await readImageFile(project.floorPlan.path));
+        } else {
+          return NextResponse.json(
+            { error: "未找到机位标注图或原始结构图，无法重跑" },
+            { status: 400 },
+          );
+        }
+
+        // Backward compatibility: infer whether legacy renders included Master 3D Overview / site photo
+        const legacyUsedMaster =
+          source.usedMasterOverview === undefined &&
+          source.fullPrompt.includes("Whole-Home 3D Isometric Overview anchor");
+        if (source.usedMasterOverview === true || legacyUsedMaster) {
+          const fallbackMaster = project.masterOverviewRenderId
+            ? project.overviewRenders.find(
+                (r) => r.id === project.masterOverviewRenderId,
+              )?.imagePath
+            : undefined;
+          const masterImg = await readImageIfExists(
+            source.masterOverviewPath ?? fallbackMaster,
+          );
+          if (masterImg) {
+            inputImages.push(masterImg);
+            usedMasterOverviewSnap = true;
+            masterOverviewPathSnap =
+              source.masterOverviewPath ?? fallbackMaster;
+          }
+        }
+
+        const vp = project.viewpoints.find((v) => v.id === source.viewpointId);
+        const legacyUsedSite =
+          source.sitePhotoPath === undefined &&
+          source.fullPrompt.includes("Actual unfinished site photo");
+        if (source.sitePhotoPath || legacyUsedSite) {
+          const photoPath = source.sitePhotoPath ?? vp?.sitePhotoPath;
+          const siteImg = await readImageIfExists(photoPath);
+          if (siteImg) {
+            inputImages.push(siteImg);
+            sitePhotoPathSnap = photoPath;
+          }
+        }
+      }
+
+      for (const refId of referenceIdsSnap) {
+        const ref = project.references.find((r) => r.id === refId);
+        if (!ref) continue;
+        const refImg = await readImageIfExists(ref.path);
+        if (refImg) inputImages.push(refImg);
+      }
+      for (const extraPath of extraRefPathsSnap) {
+        const extraImg = await readImageIfExists(extraPath);
+        if (extraImg) inputImages.push(extraImg);
+      }
     } else {
       return NextResponse.json({ error: `未知生成模式: ${mode}` }, { status: 400 });
     }
@@ -278,24 +439,29 @@ export async function POST(request: Request) {
     const newRender: RenderItem = {
       id: crypto.randomUUID(),
       kind,
-      viewpointId:
-        mode === "iterate"
-          ? (project.viewpointRenders.find((r) => r.id === parentRenderId)
-              ?.viewpointId ?? viewpointId)
-          : kind === "viewpoint"
-            ? viewpointId
-            : undefined,
-      parentId: mode === "iterate" ? parentRenderId : undefined,
+      viewpointId: kind === "viewpoint" ? viewpointId : undefined,
+      parentId: parentRenderId,
       imagePath,
       annotatedPlanPath,
       modelKey,
       modelId: result.modelId,
       protocol: result.protocolUsed,
-      promptSummary: summarizePrompt(instruction || `${kind === "overview" ? "全屋 3D 鸟瞰生成" : "第一人称机位生成"}`),
+      promptSummary:
+        promptSummaryText ||
+        summarizePrompt(
+          instruction ||
+            `${kind === "overview" ? "全屋 3D 鸟瞰生成" : "第一人称机位生成"}`,
+        ),
       fullPrompt,
       userInstruction: instruction,
       aspectRatio,
       lighting,
+      usedMasterOverview: usedMasterOverviewSnap,
+      masterOverviewPath: masterOverviewPathSnap,
+      sitePhotoPath: sitePhotoPathSnap,
+      referenceIds: referenceIdsSnap.length > 0 ? referenceIdsSnap : undefined,
+      extraRefPaths: extraRefPathsSnap.length > 0 ? extraRefPathsSnap : undefined,
+      rerunFromId: rerunFromIdSnap,
       createdAt: new Date().toISOString(),
     };
 
