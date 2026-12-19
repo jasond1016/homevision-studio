@@ -1,0 +1,243 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840" fill="none">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#EFECE6" stroke-width="1"/>
+    </pattern>
+    <style>
+      .wall-ext { fill: #23211E; }
+      .wall-int { fill: #433E39; }
+      .room-title { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 22px; font-weight: 600; fill: #2A2723; text-anchor: middle; }
+      .room-sub { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 13px; fill: #766F67; text-anchor: middle; }
+      .dim-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; fill: #6C655D; text-anchor: middle; }
+      .win-glass { fill: #DCEBF2; stroke: #23211E; stroke-width: 1.5; }
+      .win-line { stroke: #4D6B7A; stroke-width: 1.5; }
+      .door-leaf { stroke: #3E3934; stroke-width: 2.5; }
+      .door-arc { stroke: #8F877D; stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+      .dim-line { stroke: #9D958B; stroke-width: 1.2; }
+    </style>
+  </defs>
+
+  <!-- Background & architectural drafting grid -->
+  <rect width="1200" height="840" fill="#FCFBF9"/>
+  <rect width="1200" height="840" fill="url(#grid)"/>
+
+  <!-- Title block -->
+  <text x="120" y="54" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18" font-weight="600" fill="#2A2723">示例户型 · 原始结构图（约 115㎡ 三室两厅两卫）</text>
+  <text x="120" y="76" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#766F67">纯结构墙体与门窗标注，无家具布置 · 供 AI 布局与视角探索参考</text>
+
+  <!-- North compass -->
+  <g transform="translate(1070, 62)">
+    <circle cx="0" cy="0" r="22" stroke="#8C847A" stroke-width="1.2" fill="#FFFFFF"/>
+    <path d="M 0 -16 L 6 8 L 0 2 L -6 8 Z" fill="#2A2723"/>
+    <text x="0" y="-26" font-family="sans-serif" font-size="11" font-weight="700" fill="#2A2723" text-anchor="middle">N</text>
+  </g>
+
+  <!-- Interior room fill tint -->
+  <rect x="130" y="130" width="940" height="580" fill="#FFFFFF"/>
+  <!-- Balcony slight stone tint -->
+  <rect x="130" y="610" width="380" height="100" fill="#F4F1EC"/>
+  <!-- Wet zones slight cool tint -->
+  <rect x="850" y="130" width="220" height="220" fill="#F5F7F8"/>
+  <rect x="520" y="130" width="160" height="220" fill="#F5F7F8"/>
+  <rect x="520" y="500" width="160" height="210" fill="#F5F7F8"/>
+
+  <!-- Outer dimension lines -->
+  <!-- Top width -->
+  <line x1="130" y1="100" x2="1070" y2="100" class="dim-line"/>
+  <line x1="130" y1="92" x2="130" y2="112" class="dim-line"/>
+  <line x1="510" y1="92" x2="510" y2="112" class="dim-line"/>
+  <line x1="690" y1="92" x2="690" y2="112" class="dim-line"/>
+  <line x1="850" y1="92" x2="850" y2="112" class="dim-line"/>
+  <line x1="1070" y1="92" x2="1070" y2="112" class="dim-line"/>
+  <text x="320" y="95" class="dim-text">4200</text>
+  <text x="600" y="95" class="dim-text">2000</text>
+  <text x="770" y="95" class="dim-text">1800</text>
+  <text x="960" y="95" class="dim-text">2600</text>
+
+  <!-- Bottom total width -->
+  <line x1="130" y1="748" x2="1070" y2="748" class="dim-line"/>
+  <line x1="130" y1="736" x2="130" y2="758" class="dim-line"/>
+  <line x1="1070" y1="736" x2="1070" y2="758" class="dim-line"/>
+  <text x="600" y="772" class="dim-text">总开间 10600 mm</text>
+
+  <!-- Left height -->
+  <line x1="92" y1="130" x2="92" y2="710" class="dim-line"/>
+  <line x1="82" y1="130" x2="104" y2="130" class="dim-line"/>
+  <line x1="82" y1="350" x2="104" y2="350" class="dim-line"/>
+  <line x1="82" y1="610" x2="104" y2="610" class="dim-line"/>
+  <line x1="82" y1="710" x2="104" y2="710" class="dim-line"/>
+  <text x="66" y="244" class="dim-text" transform="rotate(-90 66 244)">2800</text>
+  <text x="66" y="484" class="dim-text" transform="rotate(-90 66 484)">3800</text>
+  <text x="66" y="664" class="dim-text" transform="rotate(-90 66 664)">1400</text>
+
+  <!-- Right height -->
+  <line x1="1108" y1="130" x2="1108" y2="710" class="dim-line"/>
+  <line x1="1096" y1="130" x2="1118" y2="130" class="dim-line"/>
+  <line x1="1096" y1="710" x2="1118" y2="710" class="dim-line"/>
+  <text x="1136" y="424" class="dim-text" transform="rotate(90 1136 424)">总进深 8000 mm</text>
+
+  <!-- ==================== EXTERIOR LOAD-BEARING WALLS (18px thick) ==================== -->
+  <!-- Top wall (with windows at kitchen & guest bath & study) -->
+  <rect x="121" y="121" width="110" height="18" class="wall-ext"/>
+  <rect x="380" y="121" width="160" height="18" class="wall-ext"/>
+  <rect x="650" y="121" width="110" height="18" class="wall-ext"/>
+  <rect x="860" y="121" width="80" height="18" class="wall-ext"/>
+  <rect x="1030" y="121" width="49" height="18" class="wall-ext"/>
+
+  <!-- Left wall (solid structural) -->
+  <rect x="121" y="121" width="18" height="598" class="wall-ext"/>
+
+  <!-- Right wall (with master bath & master bedroom windows) -->
+  <rect x="1061" y="121" width="18" height="75" class="wall-ext"/>
+  <rect x="1061" y="290" width="18" height="180" class="wall-ext"/>
+  <rect x="1061" y="620" width="18" height="99" class="wall-ext"/>
+
+  <!-- Bottom wall (balcony full-span window + second bedroom window + master bedroom window) -->
+  <rect x="121" y="701" width="60" height="18" class="wall-ext"/>
+  <rect x="460" y="701" width="100" height="18" class="wall-ext"/>
+  <rect x="650" y="701" width="90" height="18" class="wall-ext"/>
+  <rect x="970" y="701" width="109" height="18" class="wall-ext"/>
+
+  <!-- ==================== WINDOWS ==================== -->
+  <!-- Kitchen north window -->
+  <rect x="231" y="124" width="149" height="12" class="win-glass"/>
+  <line x1="231" y1="130" x2="380" y2="130" class="win-line"/>
+  <!-- Guest bath north window -->
+  <rect x="540" y="124" width="110" height="12" class="win-glass"/>
+  <line x1="540" y1="130" x2="650" y2="130" class="win-line"/>
+  <!-- Study north window -->
+  <rect x="760" y="124" width="100" height="12" class="win-glass"/>
+  <line x1="760" y1="130" x2="860" y2="130" class="win-line"/>
+  <!-- Master bath north window -->
+  <rect x="940" y="124" width="90" height="12" class="win-glass"/>
+  <line x1="940" y1="130" x2="1030" y2="130" class="win-line"/>
+  <!-- Master bath east window -->
+  <rect x="1064" y="196" width="12" height="94" class="win-glass"/>
+  <line x1="1070" y1="196" x2="1070" y2="290" class="win-line"/>
+  <!-- Master bedroom east window -->
+  <rect x="1064" y="470" width="12" height="150" class="win-glass"/>
+  <line x1="1070" y1="470" x2="1070" y2="620" class="win-line"/>
+  <!-- Balcony south panorama window -->
+  <rect x="181" y="704" width="279" height="12" class="win-glass"/>
+  <line x1="181" y1="710" x2="460" y2="710" class="win-line"/>
+  <!-- Second bedroom / lower bath south window -->
+  <rect x="560" y="704" width="90" height="12" class="win-glass"/>
+  <line x1="560" y1="710" x2="650" y2="710" class="win-line"/>
+  <!-- Master bedroom south bay window -->
+  <rect x="740" y="704" width="230" height="12" class="win-glass"/>
+  <line x1="740" y1="710" x2="970" y2="710" class="win-line"/>
+
+  <!-- ==================== INTERIOR STRUCTURAL & PARTITION WALLS ==================== -->
+  <!-- Kitchen / Living-Dining horizontal divider (opening to dining at x=360..480) -->
+  <rect x="139" y="344" width="220" height="12" class="wall-int"/>
+  <rect x="460" y="344" width="58" height="12" class="wall-int"/>
+
+  <!-- Vertical divider left of Public Bath & Entrance Hall -->
+  <rect x="510" y="139" width="12" height="217" class="wall-int"/>
+
+  <!-- Public Bath bottom wall (door at x=540..610) -->
+  <rect x="522" y="344" width="22" height="12" class="wall-int"/>
+  <rect x="612" y="344" width="76" height="12" class="wall-int"/>
+
+  <!-- Study left wall (shares wall with public bath) -->
+  <rect x="680" y="139" width="12" height="217" class="wall-int"/>
+  <!-- Study bottom wall (door at x=708..782) -->
+  <rect x="692" y="344" width="18" height="12" class="wall-int"/>
+  <rect x="782" y="344" width="76" height="12" class="wall-int"/>
+
+  <!-- Master bath left & bottom wall -->
+  <rect x="850" y="139" width="12" height="217" class="wall-int"/>
+  <rect x="862" y="344" width="38" height="12" class="wall-int"/>
+  <rect x="970" y="344" width="91" height="12" class="wall-int"/>
+
+  <!-- Structural shear columns -->
+  <rect x="139" y="598" width="60" height="18" class="wall-ext"/>
+  <rect x="440" y="598" width="78" height="18" class="wall-ext"/>
+
+  <!-- Sliding door rail between living room and balcony -->
+  <line x1="199" y1="604" x2="440" y2="604" stroke="#5A534B" stroke-width="2"/>
+  <line x1="199" y1="610" x2="440" y2="610" stroke="#5A534B" stroke-width="2"/>
+
+  <!-- Lower bedroom / second room vertical wall left of master zone -->
+  <rect x="510" y="494" width="12" height="207" class="wall-int"/>
+  <!-- Lower central room top wall (door at x=538..612) -->
+  <rect x="522" y="494" width="18" height="12" class="wall-int"/>
+  <rect x="612" y="494" width="76" height="12" class="wall-int"/>
+
+  <!-- Master bedroom vertical divider from hallway & lower room -->
+  <rect x="680" y="494" width="12" height="207" class="wall-int"/>
+  <!-- Master bedroom entry wall segment -->
+  <rect x="692" y="494" width="14" height="12" class="wall-int"/>
+  <rect x="784" y="494" width="76" height="12" class="wall-int"/>
+
+  <!-- Entrance door opening indicator on left-middle wall (actually inside hallway top-right or bottom) -->
+  <!-- Wait, add clear main entry door on top wall or left? Let's place entry door recess on hallway right? No, keep clean: add foyer note in central corridor leading to living/dining -->
+  <rect x="510" y="424" width="12" height="70" fill="#FFFFFF" stroke="none"/>
+  <!-- Entry door graphic on north corridor side between kitchen & study -->
+  <line x1="460" y1="350" x2="460" y2="275" class="door-leaf" opacity="0.25"/>
+  <!-- Actual swinging doors -->
+  <!-- Kitchen pocket/swing opening -->
+  <line x1="359" y1="350" x2="359" y2="262" class="door-leaf"/>
+  <path d="M 359 262 A 88 88 0 0 1 447 350" class="door-arc"/>
+  <!-- Public bath door -->
+  <line x1="544" y1="344" x2="544" y2="276" class="door-leaf"/>
+  <path d="M 544 276 A 68 68 0 0 1 612 344" class="door-arc"/>
+  <!-- Study door -->
+  <line x1="710" y1="344" x2="710" y2="272" class="door-leaf"/>
+  <path d="M 710 272 A 72 72 0 0 1 782 344" class="door-arc"/>
+  <!-- Master bath door (opens inward to master bath) -->
+  <line x1="900" y1="344" x2="900" y2="274" class="door-leaf"/>
+  <path d="M 900 274 A 70 70 0 0 1 970 344" class="door-arc"/>
+  <!-- Secondary bedroom door (opens inward south) -->
+  <line x1="540" y1="506" x2="540" y2="578" class="door-leaf"/>
+  <path d="M 540 578 A 72 72 0 0 0 612 506" class="door-arc"/>
+  <!-- Master bedroom door (opens inward south-east) -->
+  <line x1="706" y1="506" x2="706" y2="584" class="door-leaf"/>
+  <path d="M 706 584 A 78 78 0 0 0 784 506" class="door-arc"/>
+
+  <!-- Structural Load-Bearing Legend Dot at center-left -->
+  <rect x="139" y="139" width="28" height="28" class="wall-ext"/>
+  <rect x="139" y="330" width="28" height="26" class="wall-ext"/>
+  <rect x="1033" y="330" width="28" height="26" class="wall-ext"/>
+
+  <!-- ==================== ROOM LABELS (NO FURNITURE) ==================== -->
+  <text x="320" y="232" class="room-title">厨房</text>
+  <text x="320" y="256" class="room-sub">4.2m × 2.8m</text>
+
+  <text x="601" y="232" class="room-title">公卫</text>
+  <text x="601" y="256" class="room-sub">1.8m × 2.8m</text>
+
+  <text x="771" y="232" class="room-title">北书房 / 次卧</text>
+  <text x="771" y="256" class="room-sub">1.9m × 2.8m</text>
+
+  <text x="961" y="232" class="room-title">主卫</text>
+  <text x="961" y="256" class="room-sub">2.6m × 2.8m</text>
+
+  <text x="320" y="428" class="room-title">客厅 / 餐厅</text>
+  <text x="320" y="454" class="room-sub">约 4.2m × 4.6m · 客餐厅一体</text>
+  <text x="320" y="476" class="room-sub" fill="#9A9188">（纯结构区域，可自由规划布局）</text>
+
+  <text x="690" y="424" class="room-title" font-size="18">过道 / 动线区</text>
+  <text x="690" y="446" class="room-sub">宽约 1.3m</text>
+
+  <text x="320" y="655" class="room-title">南向阳台</text>
+  <text x="320" y="677" class="room-sub">4.2m × 1.4m · 落地窗</text>
+
+  <text x="601" y="600" class="room-title">次卧 / 多功能房</text>
+  <text x="601" y="624" class="room-sub">2.0m × 3.0m</text>
+
+  <text x="876" y="592" class="room-title">主卧套间</text>
+  <text x="876" y="616" class="room-sub">4.2m × 3.6m · 东/南双采光</text>
+
+  <!-- Legend bar -->
+  <g transform="translate(130, 800)">
+    <rect x="0" y="-12" width="24" height="12" class="wall-ext"/>
+    <text x="32" y="-1" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#5A534B">承重外墙 / 剪力墙（不可拆）</text>
+    <rect x="220" y="-10" width="24" height="8" class="wall-int"/>
+    <text x="252" y="-1" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#5A534B">非承重隔墙</text>
+    <rect x="350" y="-11" width="24" height="10" class="win-glass"/>
+    <line x1="350" y1="-6" x2="374" y2="-6" class="win-line"/>
+    <text x="382" y="-1" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#5A534B">采光窗</text>
+    <text x="450" y="-1" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#8C847A">单位：mm（示例图仅供演示）</text>
+  </g>
+</svg>

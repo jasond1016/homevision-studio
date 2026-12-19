@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+:root {
+  --canvas: #f7f5f2;
+  --surface: #ffffff;
+  --surface-subtle: #f1ede7;
+  --ink: #1f1d1a;
+  --ink-muted: #6e675f;
+  --border: #e5dfd7;
+  --accent: #b86b4b;
+  --accent-hover: #a25a3c;
+  --accent-soft: #f5ebe6;
+  --gold: #b3872e;
+  --gold-soft: #fbf4e3;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+img,
+canvas,
+svg {
+  display: block;
+}
+
+/* Native <dialog> modal scroll containment (no body overflow lock) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 72px -18px rgba(31, 29, 26, 0.28);
+  max-inline-size: min(94dvw, 960px);
+  max-block-size: 90dvh;
+  inline-size: 100%;
+}
+
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog::backdrop {
+  background: rgba(31, 29, 26, 0.42);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.dialog-wide:modal {
+  max-inline-size: min(96dvw, 1280px);
+  max-block-size: 92dvh;
+}
+
+dialog.dialog-drawer:modal {
+  margin-inline-start: auto;
+  margin-inline-end: 0;
+  margin-block: 0;
+  border-radius: 18px 0 0 18px;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  max-inline-size: min(94dvw, 620px);
+}
+
+.scroll-panel {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.arch-grid-bg {
+  background-color: #faf8f5;
+  background-image:
+    linear-gradient(to right, rgba(213, 205, 195, 0.32) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(213, 205, 195, 0.32) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+  }
+
+  .print-reset {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-inline-size: none !important;
+    box-shadow: none !important;
+    border-color: #d6d0c7 !important;
+  }
+}

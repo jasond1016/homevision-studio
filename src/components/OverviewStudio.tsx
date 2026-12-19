@@ -1,0 +1,606 @@
+"use client";
+
+import {
+  Anchor,
+  Download,
+  Loader2,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Wand2,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { rasterizeImageToPng } from "@/lib/annotate-floorplan";
+import {
+  type ApiErrorPayload,
+  buildVersionMap,
+  fileUrl,
+  formatTime,
+  lightingLabel,
+  modelShortName,
+  triggerDownload,
+} from "@/lib/client-utils";
+import {
+  ASPECT_RATIO_OPTIONS,
+  LIGHTING_MOOD_OPTIONS,
+  OVERVIEW_QUICK_CHIPS,
+} from "@/lib/presets";
+import { buildOverviewPrompt } from "@/lib/prompts";
+import type {
+  AspectRatio,
+  LightingMood,
+  ModelKey,
+  ProjectState,
+  PublicApiSettings,
+  RenderItem,
+} from "@/lib/types";
+import type { CompareOption } from "./CompareDialog";
+
+interface OverviewStudioProps {
+  project: ProjectState;
+  settings: PublicApiSettings | null;
+  onProjectChange: (next: ProjectState) => void;
+  onGoToFloorPlan: () => void;
+  onOpenSettings: () => void;
+  onOpenStyleDna: () => void;
+  onOpenCompare: (
+    title: string,
+    options: CompareOption[],
+    leftId?: string,
+    rightId?: string,
+  ) => void;
+  onToast: (msg: string, tone?: "ok" | "err") => void;
+}
+
+export function OverviewStudio({
+  project,
+  settings,
+  onProjectChange,
+  onGoToFloorPlan,
+  onOpenSettings,
+  onOpenStyleDna,
+  onOpenCompare,
+  onToast,
+}: OverviewStudioProps) {
+  const [modelKey, setModelKey] = useState<ModelKey>("gemini");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+  const [lighting, setLighting] = useState<LightingMood>("daylight");
+  const [selectedRefIds, setSelectedRefIds] = useState<string[]>([]);
+  const [layoutNotes, setLayoutNotes] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [errorBox, setErrorBox] = useState<ApiErrorPayload | null>(null);
+
+  const [iteratingId, setIteratingId] = useState<string | null>(null);
+  const [iterateText, setIterateText] = useState("");
+  const [iterating, setIterating] = useState(false);
+
+  useEffect(() => {
+    if (settings?.defaultModel) setModelKey(settings.defaultModel);
+  }, [settings?.defaultModel]);
+
+  const orderedRenders = useMemo(
+    () =>
+      [...project.overviewRenders].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      ),
+    [project.overviewRenders],
+  );
+
+  const versionMap = useMemo(
+    () => buildVersionMap(project.overviewRenders),
+    [project.overviewRenders],
+  );
+
+  const previewPrompt = useMemo(
+    () =>
+      buildOverviewPrompt({
+        styleDna: project.styleDna,
+        layoutNotes,
+        styleRefCount: selectedRefIds.length,
+        lighting,
+      }),
+    [project.styleDna, layoutNotes, selectedRefIds.length, lighting],
+  );
+
+  function toggleRef(id: string) {
+    setSelectedRefIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  async function handleGenerateOverview() {
+    if (!project.floorPlan) {
+      onGoToFloorPlan();
+      return;
+    }
+    if (!settings?.hasApiKey || !settings?.baseUrl) {
+      onToast("请先在右上角「API 设置」中填写中转站地址与 API Key", "err");
+      onOpenSettings();
+      return;
+    }
+
+    setGenerating(true);
+    setErrorBox(null);
+    try {
+      const fd = new FormData();
+      fd.append("mode", "overview");
+      fd.append("modelKey", modelKey);
+      fd.append("aspectRatio", aspectRatio);
+      fd.append("lighting", lighting);
+      fd.append("instruction", layoutNotes.trim());
+      fd.append("referenceIds", JSON.stringify(selectedRefIds));
+
+      // Rasterize SVG floor plans to PNG on the client for maximum relay compatibility
+      if (project.floorPlan.path.toLowerCase().endsWith(".svg")) {
+        const pngBlob = await rasterizeImageToPng(fileUrl(project.floorPlan.path));
+        fd.append("overviewFloorPlan", pngBlob, "floorplan.png");
+      }
+
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBox(data);
+        onToast(data.error || "生成 3D 鸟瞰图失败", "err");
+        return;
+      }
+      onProjectChange(data.project);
+      onToast("已生成全屋 3D 鸟瞰效果图", "ok");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "生成异常";
+      setErrorBox({ error: msg });
+      onToast(msg, "err");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function handleIterate(render: RenderItem) {
+    if (!iterateText.trim()) {
+      onToast("请输入想微调的布局或配色指令", "err");
+      return;
+    }
+    setIterating(true);
+    setErrorBox(null);
+    try {
+      const fd = new FormData();
+      fd.append("mode", "iterate");
+      fd.append("parentRenderId", render.id);
+      fd.append("modelKey", modelKey);
+      fd.append("aspectRatio", render.aspectRatio);
+      fd.append("lighting", render.lighting);
+      fd.append("instruction", iterateText.trim());
+      const res = await fetch("/api/generate", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorBox(data);
+        onToast(data.error || "微调失败", "err");
+        return;
+      }
+      onProjectChange(data.project);
+      setIteratingId(null);
+      setIterateText("");
+      onToast("已生成微调后的鸟瞰图新版本", "ok");
+    } finally {
+      setIterating(false);
+    }
+  }
+
+  async function handleSetMaster(renderId: string) {
+    const res = await fetch("/api/project", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ masterOverviewRenderId: renderId }),
+    });
+    if (res.ok) {
+      onProjectChange(await res.json());
+      onToast("已设为全屋视觉锚点，单机位生成时将自动附带它以统一全屋风格", "ok");
+    }
+  }
+
+  async function handleDelete(renderId: string) {
+    if (!window.confirm("删除这张 3D 鸟瞰图？")) return;
+    const res = await fetch(`/api/renders/${renderId}`, { method: "DELETE" });
+    if (res.ok) {
+      onProjectChange(await res.json());
+      onToast("已删除鸟瞰图", "ok");
+    }
+  }
+
+  function openCompare(render: RenderItem) {
+    const options: CompareOption[] = [];
+    if (project.floorPlan) {
+      options.push({
+        id: "raw-plan",
+        label: "原始结构平面图",
+        url: fileUrl(project.floorPlan.path),
+      });
+    }
+    for (const r of orderedRenders) {
+      options.push({
+        id: r.id,
+        label: `${versionMap.get(r.id) ?? "v?"} · ${modelShortName(r.modelKey)}`,
+        url: fileUrl(r.imagePath),
+      });
+    }
+    const leftId =
+      render.parentId && options.some((o) => o.id === render.parentId)
+        ? render.parentId
+        : project.floorPlan
+          ? "raw-plan"
+          : render.id;
+    onOpenCompare("对比 · 全屋 3D 鸟瞰", options, leftId, render.id);
+  }
+
+  if (!project.floorPlan) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
+        <h2 className="text-base font-semibold text-[var(--ink)]">
+          尚未上传原始户型结构图
+        </h2>
+        <p className="mt-2 text-xs text-[var(--ink-muted)]">
+          先去「平面结构 &amp; 机位」页上传户型图或加载示例结构图，再回来生成全屋 3D 鸟瞰图。
+        </p>
+        <button
+          type="button"
+          onClick={onGoToFloorPlan}
+          className="mt-5 rounded-xl bg-[var(--ink)] px-5 py-2 text-xs font-medium text-white hover:bg-[var(--accent)]"
+        >
+          去上传户型图
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[390px_minmax(0,1fr)]">
+      {/* Left composer */}
+      <section className="h-fit rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
+        <h2 className="text-base font-semibold text-[var(--ink)]">
+          纯结构图 → 全屋 3D 鸟瞰总控图
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
+          AI 会保留原始承重墙与门窗位置，为你提案合理的全屋家具动线并应用统一材质。挑出最满意的一张设为<strong>全屋视觉锚点</strong>，后面生各房间第一人称视角时会自动参考它。
+        </p>
+
+        <div className="mt-4 overflow-clip rounded-xl border border-[var(--border)] bg-[var(--canvas)]">
+          <img
+            src={fileUrl(project.floorPlan.path)}
+            alt={project.floorPlan.originalName}
+            className="max-h-48 w-full object-contain bg-white"
+          />
+        </div>
+
+        <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70 p-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-[var(--ink)]">当前全屋风格基因</span>
+            <button
+              type="button"
+              onClick={onOpenStyleDna}
+              className="text-[11px] text-[var(--accent)] hover:underline"
+            >
+              编辑
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {project.styleDna.styles.map((s) => (
+              <span
+                key={s}
+                className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+              >
+                {s}
+              </span>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-[var(--ink-muted)] leading-relaxed">
+            地面：{project.styleDna.flooring}
+            <br />
+            柜墙：{project.styleDna.wallsAndCabinets}
+          </p>
+        </div>
+
+        {project.references.length > 0 ? (
+          <div className="mt-4">
+            <div className="mb-2 text-[11px] font-semibold text-[var(--ink)]">
+              附加参考图（可选，仅学习配色材质）
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {project.references.map((ref) => {
+                const active = selectedRefIds.includes(ref.id);
+                return (
+                  <button
+                    key={ref.id}
+                    type="button"
+                    onClick={() => toggleRef(ref.id)}
+                    className={`size-11 overflow-clip rounded-lg border-2 transition ${
+                      active
+                        ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/25"
+                        : "border-[var(--border)] opacity-65 hover:opacity-100"
+                    }`}
+                  >
+                    <img
+                      src={fileUrl(ref.path)}
+                      alt={ref.originalName}
+                      className="size-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-4 space-y-2.5">
+          <div className="grid gap-2 grid-cols-2">
+            <select
+              value={modelKey}
+              onChange={(e) => setModelKey(e.target.value as ModelKey)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2 text-xs font-medium outline-none focus:border-[var(--accent)]"
+            >
+              <option value="gemini">Nano Banana 3</option>
+              <option value="gpt">GPT-Image-2.6 Flare</option>
+            </select>
+            <select
+              value={aspectRatio}
+              onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
+            >
+              {ASPECT_RATIO_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <select
+            value={lighting}
+            onChange={(e) => setLighting(e.target.value as LightingMood)}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2 text-xs outline-none focus:border-[var(--accent)]"
+          >
+            {LIGHTING_MOOD_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                光照：{opt.label}（{opt.desc}）
+              </option>
+            ))}
+          </select>
+
+          <textarea
+            rows={3}
+            value={layoutNotes}
+            onChange={(e) => setLayoutNotes(e.target.value)}
+            placeholder="告诉 AI 你的初步功能布局想法（因为目前是纯原始结构图）：如 客厅沙发靠左墙、阳台打通放休闲椅、北书房做书桌+榻榻米"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs leading-relaxed outline-none focus:border-[var(--accent)]"
+          />
+
+          <div className="flex flex-wrap gap-1.5">
+            {OVERVIEW_QUICK_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() =>
+                  setLayoutNotes((prev) =>
+                    prev.trim() ? `${prev.trim()}，${chip}` : chip,
+                  )
+                }
+                className="rounded-md bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+              >
+                + {chip}
+              </button>
+            ))}
+          </div>
+
+          <details className="rounded-xl border border-[var(--border)] bg-[var(--canvas)]/60 text-xs">
+            <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]">
+              查看本次将发送的完整提示词
+            </summary>
+            <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words border-t border-[var(--border)] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-[var(--ink-muted)]">
+              {previewPrompt}
+            </pre>
+          </details>
+
+          <button
+            type="button"
+            disabled={generating}
+            onClick={handleGenerateOverview}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[var(--accent-hover)] disabled:opacity-65"
+          >
+            {generating ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                正在生成全屋 3D 鸟瞰图…
+              </>
+            ) : (
+              <>
+                <Sparkles className="size-4" />
+                生成全屋 3D 鸟瞰效果图
+              </>
+            )}
+          </button>
+
+          {errorBox ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+              <p className="font-semibold">{errorBox.error}</p>
+              {errorBox.suggestion ? (
+                <p className="mt-1 text-red-800">{errorBox.suggestion}</p>
+              ) : null}
+              {errorBox.rawSnippet ? (
+                <p className="mt-1.5 break-all font-mono text-[11px] text-red-700/80">
+                  {errorBox.rawSnippet}
+                </p>
+              ) : null}
+              {errorBox.sentPrompt ? (
+                <details className="mt-2 rounded-lg border border-red-200/80 bg-white/70">
+                  <summary className="cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium text-red-900">
+                    查看本次实际发送的完整提示词
+                  </summary>
+                  <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words border-t border-red-200/70 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-red-950">
+                    {errorBox.sentPrompt}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Right gallery */}
+      <section className="min-w-0 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[var(--ink)]">
+            已生成的 3D 鸟瞰方案（{orderedRenders.length}）
+          </h3>
+          {orderedRenders.length > 0 ? (
+            <span className="text-xs text-[var(--ink-muted)]">
+              标金色的方案将作为全屋风格锚点
+            </span>
+          ) : null}
+        </div>
+
+        {orderedRenders.length === 0 ? (
+          <div className="arch-grid-bg flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] p-8 text-center">
+            <Anchor className="mb-3 size-8 text-[var(--accent)] opacity-75" />
+            <p className="text-sm font-medium text-[var(--ink)]">
+              还没有 3D 鸟瞰效果图
+            </p>
+            <p className="mt-1.5 max-w-sm text-xs text-[var(--ink-muted)]">
+              点击左侧生成 2~3 张不同模型或布局思路的鸟瞰图对比，挑出最顺眼的一张设为锚点，后续各房间视角才能风格完全统一。
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {orderedRenders.map((render) => {
+              const isMaster = project.masterOverviewRenderId === render.id;
+              const ver = versionMap.get(render.id) ?? "v?";
+              const isIterOpen = iteratingId === render.id;
+
+              return (
+                <article
+                  key={render.id}
+                  className={`overflow-clip rounded-2xl border bg-[var(--surface)] shadow-xs ${
+                    isMaster
+                      ? "border-[var(--gold)] ring-2 ring-[var(--gold)]/20"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  <div className="relative bg-[#1f1d1a]/5">
+                    <img
+                      src={fileUrl(render.imagePath)}
+                      alt={`3D 鸟瞰 ${ver}`}
+                      className="h-auto w-full object-cover"
+                    />
+                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                      <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                        {ver}
+                      </span>
+                      <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink)]">
+                        {modelShortName(render.modelKey)}
+                      </span>
+                      {isMaster ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gold)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                          <Anchor className="size-3" />
+                          全屋锚点
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 p-4">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                      <span className="truncate">
+                        {lightingLabel(render.lighting)} · {render.promptSummary}
+                      </span>
+                      <span className="shrink-0">{formatTime(render.createdAt)}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSetMaster(render.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                          isMaster
+                            ? "border-[var(--gold)] bg-[var(--gold-soft)] text-[var(--gold)]"
+                            : "border-[var(--border)] text-[var(--ink)] hover:border-[var(--gold)]"
+                        }`}
+                      >
+                        <Anchor className="size-3" />
+                        {isMaster ? "当前全屋锚点" : "设为全屋锚点"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIteratingId(isIterOpen ? null : render.id);
+                          setIterateText("");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                      >
+                        <Wand2 className="size-3" />
+                        微调
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openCompare(render)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                      >
+                        <SlidersHorizontal className="size-3" />
+                        对比
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerDownload(
+                            fileUrl(render.imagePath),
+                            `全屋3D鸟瞰_${ver}.png`,
+                          )
+                        }
+                        aria-label="下载"
+                        className="ml-auto inline-flex size-7 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                      >
+                        <Download className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(render.id)}
+                        aria-label="删除"
+                        className="inline-flex size-7 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:border-red-300 hover:text-red-600"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+
+                    {isIterOpen ? (
+                      <div className="space-y-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/40 p-3">
+                        <textarea
+                          rows={2}
+                          value={iterateText}
+                          onChange={(e) => setIterateText(e.target.value)}
+                          placeholder="如：把木地板换成浅灰柔光砖，次卧改成纯书房不要放床"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={iterating}
+                            onClick={() => handleIterate(render)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                          >
+                            {iterating ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : null}
+                            生成微调版本
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
