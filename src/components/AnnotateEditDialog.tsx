@@ -192,7 +192,7 @@ export function AnnotateEditDialog({
     const overlay = canvasRef.current;
     if (!overlay) return null;
 
-    const maxDim = 1600;
+    const maxDim = 2560;
     const scale = Math.min(1, maxDim / Math.max(imgDims.w, imgDims.h));
     const outW = Math.round(imgDims.w * scale);
     const outH = Math.round(imgDims.h * scale);
@@ -207,7 +207,7 @@ export function AnnotateEditDialog({
     ctx.drawImage(overlay, 0, 0, outW, outH);
 
     return new Promise((resolve) => {
-      merged.toBlob((blob) => resolve(blob), "image/png");
+      merged.toBlob((blob) => resolve(blob), "image/jpeg", 0.94);
     });
   }
 
@@ -237,7 +237,7 @@ export function AnnotateEditDialog({
       }
       fd.append("instruction", instruction.trim());
       if (markupBlob) {
-        fd.append("markupImage", markupBlob, "markup-guide.png");
+        fd.append("markupImage", markupBlob, "markup-guide.jpg");
       }
       if (materialFile) {
         fd.append("extraRefFiles", materialFile);

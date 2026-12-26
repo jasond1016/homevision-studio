@@ -22,6 +22,7 @@ import type {
   RenderItem,
 } from "@/lib/types";
 import { AnnotateEditDialog } from "./AnnotateEditDialog";
+import { BrandLogoMark } from "./BrandLogo";
 import { CompareDialog, type CompareOption } from "./CompareDialog";
 import { FloorPlanCanvas } from "./FloorPlanCanvas";
 import { ImageLightbox, type LightboxItem } from "./ImageLightbox";
@@ -211,8 +212,11 @@ export function StudioApp() {
   if (loading || !project) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--canvas)] text-sm text-[var(--ink-muted)]">
-        <Loader2 className="size-6 animate-spin text-[var(--accent)]" />
-        <span>正在载入栖境 · HomeVision 工作台…</span>
+        <BrandLogoMark className="size-12" />
+        <div className="flex items-center gap-2">
+          <Loader2 className="size-4 animate-spin text-[var(--accent)]" />
+          <span>正在载入栖境 · HomeVision 工作台…</span>
+        </div>
       </div>
     );
   }
@@ -224,15 +228,17 @@ export function StudioApp() {
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           {/* Brand */}
           <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-[var(--ink)] text-sm font-bold text-white">
-              栖
-            </div>
+            <BrandLogoMark className="size-10 transition-transform duration-200 hover:scale-[1.03]" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight text-[var(--ink)]">
-                  栖境 · HomeVision
+                <span className="text-[15px] font-bold tracking-wide text-[var(--ink)]">
+                  栖境
                 </span>
-                <span className="hidden rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-muted)] sm:inline">
+                <span className="h-3 w-px bg-[var(--border)]" aria-hidden="true" />
+                <span className="text-[11px] font-semibold tracking-[0.14em] text-[var(--accent)] uppercase">
+                  HOMEVISION
+                </span>
+                <span className="hidden rounded-full border border-[var(--border)] bg-[var(--surface-subtle)]/80 px-2 py-0.5 text-[10px] font-medium text-[var(--ink-muted)] sm:inline">
                   本地自用版
                 </span>
               </div>

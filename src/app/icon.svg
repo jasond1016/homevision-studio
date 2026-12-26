@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2c2723" />
+      <stop offset="100%" stop-color="#171512" />
+    </linearGradient>
+    <radialGradient id="glow" cx="32" cy="40" r="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d4845f" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#b86b4b" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="arch" x1="32" y1="28" x2="32" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d88963" />
+      <stop offset="100%" stop-color="#a25a3c" />
+    </linearGradient>
+    <linearGradient id="beam" x1="25" y1="30" x2="39" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7e3c6" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#f7e3c6" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#glow)" />
+  <rect
+    x="3"
+    y="3"
+    width="58"
+    height="58"
+    rx="14"
+    fill="none"
+    stroke="#f7f5f2"
+    stroke-opacity="0.14"
+    stroke-width="1.2"
+  />
+
+  <path d="M25 49 V37 A7 7 0 0 1 39 37 V49 Z" fill="url(#arch)" />
+  <path d="M25 49 V37 A7 7 0 0 1 36.2 31.4 L28.5 49 Z" fill="url(#beam)" />
+
+  <path
+    d="M17.5 27.5 V46 A4 4 0 0 0 21.5 50 H42.5 A4 4 0 0 0 46.5 46 V27.5"
+    fill="none"
+    stroke="#f7f5f2"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <path
+    d="M11.5 29.5 L32 13 L52.5 29.5"
+    fill="none"
+    stroke="#f7f5f2"
+    stroke-width="4.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <path
+    d="M32 18.8 Q32 23.2 36.4 23.2 Q32 23.2 32 27.6 Q32 23.2 27.6 23.2 Q32 23.2 32 18.8 Z"
+    fill="#e5bc63"
+  />
+</svg>
