@@ -5,6 +5,8 @@ import {
   ProviderError,
   type InputImage,
 } from "@/lib/ai-provider";
+import { compressReferenceImage } from "@/lib/image-compress";
+import { MAX_OVERVIEW_VIEWPOINT_REFS } from "@/lib/presets";
 import {
   buildIteratePrompt,
   buildOverviewPrompt,
@@ -162,7 +164,7 @@ export async function POST(request: Request) {
           if (Array.isArray(parsed)) {
             requestedVpRenderIds = parsed
               .filter((id): id is string => typeof id === "string")
-              .slice(0, 4);
+              .slice(0, MAX_OVERVIEW_VIEWPOINT_REFS);
           }
         } catch {
           requestedVpRenderIds = [];
@@ -175,7 +177,7 @@ export async function POST(request: Request) {
         const vpImg = await readImageIfExists(vpRender.imagePath);
         if (!vpImg) continue;
         const vp = project.viewpoints.find((v) => v.id === vpRender.viewpointId);
-        inputImages.push(vpImg);
+        inputImages.push(await compressReferenceImage(vpImg));
         sourceViewpointRenderIdsSnap.push(vpRender.id);
         viewpointRefLabels.push(vp ? `${vp.label}（${vp.roomType}）` : "已定稿房间");
       }
@@ -185,7 +187,7 @@ export async function POST(request: Request) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
         const img = await readImageFile(ref.path);
-        inputImages.push(img);
+        inputImages.push(await compressReferenceImage(img));
         referenceIdsSnap.push(ref.id);
         styleRefCount++;
       }
@@ -193,7 +195,7 @@ export async function POST(request: Request) {
         extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
-        inputImages.push(extra);
+        inputImages.push(await compressReferenceImage(extra));
         styleRefCount++;
       }
 
@@ -245,7 +247,9 @@ export async function POST(request: Request) {
           (r) => r.id === project.masterOverviewRenderId,
         );
         if (master) {
-          inputImages.push(await readImageFile(master.imagePath));
+          inputImages.push(
+            await compressReferenceImage(await readImageFile(master.imagePath)),
+          );
           hasMasterOverview = true;
           masterOverviewPathSnap = master.imagePath;
         }
@@ -254,7 +258,11 @@ export async function POST(request: Request) {
 
       let hasSitePhoto = false;
       if (viewpoint.sitePhotoPath) {
-        inputImages.push(await readImageFile(viewpoint.sitePhotoPath));
+        inputImages.push(
+          await compressReferenceImage(
+            await readImageFile(viewpoint.sitePhotoPath),
+          ),
+        );
         hasSitePhoto = true;
         sitePhotoPathSnap = viewpoint.sitePhotoPath;
       }
@@ -263,7 +271,9 @@ export async function POST(request: Request) {
       for (const refId of referenceIds) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
-        inputImages.push(await readImageFile(ref.path));
+        inputImages.push(
+          await compressReferenceImage(await readImageFile(ref.path)),
+        );
         referenceIdsSnap.push(ref.id);
         styleRefCount++;
       }
@@ -271,7 +281,7 @@ export async function POST(request: Request) {
         extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
-        inputImages.push(extra);
+        inputImages.push(await compressReferenceImage(extra));
         styleRefCount++;
       }
 
@@ -330,7 +340,9 @@ export async function POST(request: Request) {
       for (const refId of referenceIds) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
-        inputImages.push(await readImageFile(ref.path));
+        inputImages.push(
+          await compressReferenceImage(await readImageFile(ref.path)),
+        );
         referenceIdsSnap.push(ref.id);
         hasExtraRef = true;
       }
@@ -338,7 +350,7 @@ export async function POST(request: Request) {
         extraRefPathsSnap = await saveExtraFiles();
       }
       for (const extra of extraFiles) {
-        inputImages.push(extra);
+        inputImages.push(await compressReferenceImage(extra));
         hasExtraRef = true;
       }
 
@@ -417,7 +429,7 @@ export async function POST(request: Request) {
           const vpRender = project.viewpointRenders.find((r) => r.id === rId);
           if (!vpRender) continue;
           const vpImg = await readImageIfExists(vpRender.imagePath);
-          if (vpImg) inputImages.push(vpImg);
+          if (vpImg) inputImages.push(await compressReferenceImage(vpImg));
         }
       } else {
         const annotatedImg = await readImageIfExists(source.annotatedPlanPath);
@@ -446,7 +458,7 @@ export async function POST(request: Request) {
             source.masterOverviewPath ?? fallbackMaster,
           );
           if (masterImg) {
-            inputImages.push(masterImg);
+            inputImages.push(await compressReferenceImage(masterImg));
             usedMasterOverviewSnap = true;
             masterOverviewPathSnap =
               source.masterOverviewPath ?? fallbackMaster;
@@ -461,7 +473,7 @@ export async function POST(request: Request) {
           const photoPath = source.sitePhotoPath ?? vp?.sitePhotoPath;
           const siteImg = await readImageIfExists(photoPath);
           if (siteImg) {
-            inputImages.push(siteImg);
+            inputImages.push(await compressReferenceImage(siteImg));
             sitePhotoPathSnap = photoPath;
           }
         }
@@ -471,11 +483,11 @@ export async function POST(request: Request) {
         const ref = project.references.find((r) => r.id === refId);
         if (!ref) continue;
         const refImg = await readImageIfExists(ref.path);
-        if (refImg) inputImages.push(refImg);
+        if (refImg) inputImages.push(await compressReferenceImage(refImg));
       }
       for (const extraPath of extraRefPathsSnap) {
         const extraImg = await readImageIfExists(extraPath);
-        if (extraImg) inputImages.push(extraImg);
+        if (extraImg) inputImages.push(await compressReferenceImage(extraImg));
       }
     } else {
       return NextResponse.json({ error: `未知生成模式: ${mode}` }, { status: 400 });

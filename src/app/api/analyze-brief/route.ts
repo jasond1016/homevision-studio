@@ -5,6 +5,7 @@ import {
   ProviderError,
   type InputImage,
 } from "@/lib/ai-provider";
+import { compressReferenceImage } from "@/lib/image-compress";
 import { buildAnalysisBriefPrompt } from "@/lib/prompts";
 import {
   getProject,
@@ -81,7 +82,9 @@ export async function POST(request: Request) {
 
     for (const r of finalizedRenders) {
       try {
-        images.push(await readImageFile(r.imagePath));
+        images.push(
+          await compressReferenceImage(await readImageFile(r.imagePath)),
+        );
       } catch {
         // Skip missing image
       }

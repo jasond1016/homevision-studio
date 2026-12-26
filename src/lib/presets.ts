@@ -1,5 +1,7 @@
 import type { AspectRatio, LightingMood, StyleDNA } from "./types";
 
+export const MAX_OVERVIEW_VIEWPOINT_REFS = 8;
+
 export const STYLE_PRESETS: string[] = [
   "现代简约",
   "奶油原木",

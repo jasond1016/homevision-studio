@@ -29,6 +29,7 @@ import {
 import {
   ASPECT_RATIO_OPTIONS,
   LIGHTING_MOOD_OPTIONS,
+  MAX_OVERVIEW_VIEWPOINT_REFS,
   OVERVIEW_QUICK_CHIPS,
 } from "@/lib/presets";
 import { buildOverviewPrompt } from "@/lib/prompts";
@@ -156,8 +157,11 @@ export function OverviewStudio({
   function toggleVpRender(renderId: string) {
     setSelectedVpRenderIds((prev) => {
       if (prev.includes(renderId)) return prev.filter((id) => id !== renderId);
-      if (prev.length >= 4) {
-        onToast("最多同时附带 4 张已定稿房间图（保持中转站稳定）", "err");
+      if (prev.length >= MAX_OVERVIEW_VIEWPOINT_REFS) {
+        onToast(
+          `最多同时附带 ${MAX_OVERVIEW_VIEWPOINT_REFS} 张已定稿房间图（保持中转站稳定）`,
+          "err",
+        );
         return prev;
       }
       return [...prev, renderId];
@@ -190,11 +194,13 @@ export function OverviewStudio({
     setLayoutNotes(lines.join("\n"));
     if (finalizedViewpointItems.length > 0 && selectedVpRenderIds.length === 0) {
       setSelectedVpRenderIds(
-        finalizedViewpointItems.slice(0, 4).map((item) => item.render.id),
+        finalizedViewpointItems
+          .slice(0, MAX_OVERVIEW_VIEWPOINT_REFS)
+          .map((item) => item.render.id),
       );
     }
     onToast(
-      `已汇总 ${lines.length} 个机位布局说明${finalizedViewpointItems.length > 0 ? `并勾选最多 4 张定稿图` : ""}`,
+      `已汇总 ${lines.length} 个机位布局说明${finalizedViewpointItems.length > 0 ? `并勾选最多 ${MAX_OVERVIEW_VIEWPOINT_REFS} 张定稿图` : ""}`,
       "ok",
     );
   }
@@ -591,7 +597,7 @@ export function OverviewStudio({
             {finalizedViewpointItems.length > 0 ? (
               <div className="mt-2.5 space-y-1.5">
                 <p className="text-[11px] text-[var(--ink-muted)]">
-                  勾选定稿图一并喂给 AI（最多 4 张，让鸟瞰对齐单房间细节）：
+                  勾选定稿图一并喂给 AI（已选 {selectedVpRenderIds.length}/{MAX_OVERVIEW_VIEWPOINT_REFS} 张，发送前自动轻量压缩，让鸟瞰对齐单房间细节）：
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {finalizedViewpointItems.map(({ vp, render }) => {
